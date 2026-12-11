@@ -24,7 +24,7 @@ export default function AuthCallbackGuard() {
         if (status === 'success') {
           pushToast({ type: 'success', title: 'Signed in with Google', message: 'Your session is ready.' })
         }
-        navigate('/', { replace: true })
+        navigate('/dashboard', { replace: true })
       } catch (err) {
         pushToast({ type: 'error', title: 'Session restore failed', message: err.message })
         navigate('/login', { replace: true })

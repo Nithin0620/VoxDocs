@@ -11,8 +11,10 @@ from starlette.middleware.gzip import GZipMiddleware
 from app import config
 from app.db.database import connect_db, close_db
 from app.dependencies.auth import require_current_user
+from app.dependencies.services import init_services, close_services
 from app.middleware.auth import AuthMiddleware
 from app.routes import upload, query, voice, session, documents, auth
+from app.utils.errors import UpstreamServiceError
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -84,6 +86,16 @@ async def root() -> dict:
 
 # === ERROR HANDLERS ===
 
+@app.exception_handler(UpstreamServiceError)
+async def upstream_exception_handler(request, exc: UpstreamServiceError):
+    """Map third-party failures to clean 502/503 responses."""
+    logger.error("Upstream service failure (%s): %s", exc.service, exc.message)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": exc.service, "detail": exc.message},
+    )
+
+
 @app.exception_handler(Exception)
 async def general_exception_handler(request, exc):
     """
@@ -92,10 +104,7 @@ async def general_exception_handler(request, exc):
     logger.error(f"Unhandled exception: {str(exc)}")
     return JSONResponse(
         status_code=500,
-        content={
-            "error": "Internal server error",
-            "detail": str(exc),
-        },
+        content={"error": "Internal server error"},
     )
 
 
@@ -113,15 +122,23 @@ async def startup_event():
         logger.info("✓ MongoDB Atlas connected")
     except Exception as e:
         logger.error(f"Failed to connect to MongoDB: {str(e)}")
-        # Depending on requirements, you might want to raise here
-        # raise
+        # Fail fast in production (STRICT_STARTUP=true). In development we allow
+        # the app to boot so the API docs remain reachable while fixing config.
+        if config.STRICT_STARTUP:
+            logger.error("STRICT_STARTUP is enabled; aborting startup.")
+            raise
+
+    # Initialize app-scoped services (embedding/LLM clients, vector store).
+    await init_services(app)
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """Called when application shuts down."""
     logger.info(f"Shutting down {config.APP_NAME}")
-    
+
+    await close_services(app)
+
     # Close MongoDB connection
     try:
         await close_db()

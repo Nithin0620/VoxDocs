@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage'
 import ProtectedRoute from './components/ProtectedRoute'
 import SignupPage from './pages/SignupPage'
 import Home from './pages/Home'
+import LandingPage from './pages/LandingPage'
 import UploadPage from './pages/UploadPage'
 import DocumentsPage from './pages/DocumentsPage'
 import AskPage from './pages/AskPage'
@@ -22,7 +23,7 @@ function AppRedirect() {
     return <Loading message="Loading VoxDocs..." />
   }
 
-  return <Navigate to={isAuthenticated ? '/' : '/login'} replace />
+  return <Navigate to={isAuthenticated ? '/dashboard' : '/'} replace />
 }
 
 export default function App() {
@@ -30,12 +31,13 @@ export default function App() {
     <>
       <ToastStack />
       <Routes>
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route path="/" element={<Home />} />
+            <Route path="/dashboard" element={<Home />} />
             <Route path="/upload" element={<UploadPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/ask" element={<AskPage />} />

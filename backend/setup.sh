@@ -10,12 +10,12 @@ echo "========================\n"
 
 # Check Python version
 echo "✓ Checking Python version..."
-python --version
+python3 --version
 
 # Create virtual environment
 if [ ! -d "venv" ]; then
     echo "✓ Creating virtual environment..."
-    python -m venv venv
+    python3 -m venv venv
 else
     echo "✓ Virtual environment already exists"
 fi

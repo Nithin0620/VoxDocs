@@ -1,153 +1,113 @@
-"""
-Document management service.
-Tracks uploaded documents and their processing status.
+"""Document management service.
+
+Ownership is enforced here: every query is scoped to a ``user_id`` and
+cross-tenant lookups raise the same "not found" error to avoid ID enumeration.
 """
 import logging
+from pathlib import Path
 from typing import List
-from datetime import datetime
+
+from bson import ObjectId
+from bson.errors import InvalidId
+
 from app.db.models import Document
+from app.utils.vector_store import BaseVectorStore
 
 logger = logging.getLogger(__name__)
 
 
 class DocumentService:
-    """
-    Manages document metadata and tracking.
-    """
+    """Manages document metadata and tracking for a single user."""
 
-    async def register_document(
+    async def create_pending(
         self,
+        user_id: str,
         filename: str,
         file_path: str,
-        chunk_count: int,
         file_size: int,
-        embedding_count: int = 0
     ) -> Document:
-        """
-        Register an uploaded document in the database.
-        
-        Args:
-            filename: Original filename
-            file_path: Path to stored file
-            chunk_count: Number of text chunks
-            file_size: File size in bytes
-            embedding_count: Number of embeddings created
-            
-        Returns:
-            Created Document document
-        """
-        try:
-            logger.info(f"Registering document: {filename}")
-            
-            doc = Document(
-                filename=filename,
-                file_path=file_path,
-                uploaded_at=datetime.utcnow(),
-                chunk_count=chunk_count,
-                file_size=file_size,
-                status="success",
-                embedding_count=embedding_count
-            )
-            
-            await doc.save()
-            logger.info(f"Document registered: {doc.id}")
-            
-            return doc
-            
-        except Exception as e:
-            logger.error(f"Error registering document: {str(e)}")
-            raise
+        """Create a document row in ``processing`` state before indexing."""
+        document = Document(
+            user_id=user_id,
+            filename=filename,
+            file_path=file_path,
+            chunk_count=0,
+            file_size=file_size,
+            status="processing",
+            embedding_count=0,
+        )
+        await document.save()
+        logger.info("Created pending document %s for user %s", document.id, user_id)
+        return document
 
-    async def get_all_documents(self) -> List[Document]:
-        """
-        Retrieve all uploaded documents.
-        
-        Returns:
-            List of Document documents, sorted by upload time (newest first)
-        """
-        try:
-            documents = await Document.find_all().sort(
-                [("uploaded_at", -1)]
-            ).to_list()
-            
-            logger.info(f"Retrieved {len(documents)} documents")
-            return documents
-            
-        except Exception as e:
-            logger.error(f"Error retrieving documents: {str(e)}")
-            raise
+    async def mark_processed(
+        self, document: Document, chunk_count: int, embedding_count: int
+    ) -> Document:
+        document.chunk_count = chunk_count
+        document.embedding_count = embedding_count
+        document.status = "success"
+        await document.save()
+        return document
 
-    async def get_document(self, doc_id: str) -> Document:
-        """
-        Retrieve a specific document by ID.
-        
-        Args:
-            doc_id: Document ID
-            
-        Returns:
-            Document document
-            
-        Raises:
-            ValueError: If document not found
-        """
+    async def mark_failed(self, document: Document) -> Document:
+        document.status = "failed"
+        await document.save()
+        return document
+
+    async def get_all_documents(self, user_id: str) -> List[Document]:
+        """Retrieve all documents owned by ``user_id`` (newest first)."""
+        documents = await Document.find(Document.user_id == user_id).sort(
+            [("uploaded_at", -1)]
+        ).to_list()
+        logger.info("Retrieved %s documents for user %s", len(documents), user_id)
+        return documents
+
+    async def get_document(self, doc_id: str, user_id: str) -> Document:
+        """Retrieve one document owned by ``user_id`` or raise ``ValueError``."""
         try:
-            from bson import ObjectId
-            
             obj_id = ObjectId(doc_id) if isinstance(doc_id, str) else doc_id
-            doc = await Document.get(obj_id)
-            
-            if not doc:
-                raise ValueError(f"Document {doc_id} not found")
-            
-            logger.info(f"Retrieved document: {doc_id}")
-            return doc
-            
-        except Exception as e:
-            logger.error(f"Error retrieving document: {str(e)}")
-            raise
+        except (InvalidId, TypeError) as exc:
+            raise ValueError(f"Document {doc_id} not found") from exc
 
-    async def get_documents_count(self) -> int:
-        """
-        Get total count of uploaded documents.
-        
-        Returns:
-            Number of documents
-        """
-        try:
-            count = await Document.find_all().count()
-            logger.info(f"Total documents: {count}")
-            return count
-            
-        except Exception as e:
-            logger.error(f"Error counting documents: {str(e)}")
-            raise
+        document = await Document.find_one(
+            Document.id == obj_id, Document.user_id == user_id
+        )
+        if not document:
+            raise ValueError(f"Document {doc_id} not found")
+        return document
 
-    async def get_document_stats(self) -> dict:
-        """
-        Get statistics about uploaded documents.
-        
-        Returns:
-            Dictionary with statistics
-        """
+    async def get_documents_count(self, user_id: str) -> int:
+        count = await Document.find(Document.user_id == user_id).count()
+        logger.info("User %s has %s documents", user_id, count)
+        return count
+
+    async def get_document_stats(self, user_id: str) -> dict:
+        documents = await self.get_all_documents(user_id)
+        total_size = sum(doc.file_size for doc in documents)
+        total_chunks = sum(doc.chunk_count for doc in documents)
+        total_embeddings = sum(doc.embedding_count for doc in documents)
+        return {
+            "total_documents": len(documents),
+            "total_size_bytes": total_size,
+            "total_chunks": total_chunks,
+            "total_embeddings": total_embeddings,
+            "average_file_size": total_size / len(documents) if documents else 0,
+            "average_chunks_per_doc": total_chunks / len(documents) if documents else 0,
+        }
+
+    async def delete_document(
+        self, doc_id: str, user_id: str, vector_store: BaseVectorStore
+    ) -> Document:
+        """Delete a document's vectors, stored file, and Mongo row."""
+        document = await self.get_document(doc_id, user_id)
+
+        await vector_store.delete_document(user_id, str(document.id))
+
         try:
-            documents = await self.get_all_documents()
-            
-            total_size = sum(doc.file_size for doc in documents)
-            total_chunks = sum(doc.chunk_count for doc in documents)
-            total_embeddings = sum(doc.embedding_count for doc in documents)
-            
-            stats = {
-                "total_documents": len(documents),
-                "total_size_bytes": total_size,
-                "total_chunks": total_chunks,
-                "total_embeddings": total_embeddings,
-                "average_file_size": total_size / len(documents) if documents else 0,
-                "average_chunks_per_doc": total_chunks / len(documents) if documents else 0
-            }
-            
-            logger.info(f"Document stats: {stats}")
-            return stats
-            
-        except Exception as e:
-            logger.error(f"Error getting document stats: {str(e)}")
-            raise
+            Path(document.file_path).unlink(missing_ok=True)
+        except OSError as exc:  # pragma: no cover - best effort
+            logger.warning("Could not remove stored file %s: %s", document.file_path, exc)
+
+        await document.delete()
+        logger.info("Deleted document %s for user %s", doc_id, user_id)
+        return document

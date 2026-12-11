@@ -1,25 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import { EyeIcon, EyeOffIcon, GoogleIcon, LockIcon, MailIcon, UserIcon } from '../components/AuthIcon'
 import { useAuth } from '../context/AuthContext'
+
+const AUTH_BARS = [32, 68, 48, 92, 60, 84, 40, 96, 64, 50, 78, 44]
 
 function AuthField({ icon, label, type = 'text', value, onChange, placeholder, autoComplete, error, rightSlot }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-700">{label}</span>
-      <div className={`flex items-center gap-3 rounded-2xl border bg-white/80 px-4 py-3 shadow-[0_12px_35px_rgba(76,97,145,0.08)] transition focus-within:border-sky-300 focus-within:ring-4 focus-within:ring-sky-100 ${error ? 'border-rose-300' : 'border-white/70'}`}>
-        <span className="text-slate-400">{icon}</span>
+      <span className="mb-2 block text-xs font-bold uppercase tracking-[0.14em] text-[#0D1F1A]/75">
+        {label}
+      </span>
+      <div
+        className={`flex items-center gap-3 rounded-2xl border bg-white/85 px-4 py-3 shadow-[0_10px_28px_rgba(13,31,26,0.04)] transition focus-within:border-[#0F9D7A] focus-within:ring-4 focus-within:ring-[#0F9D7A]/15 ${
+          error ? 'border-rose-400' : 'border-[#0D1F1A]/12'
+        }`}
+      >
+        <span className="text-[#0D1F1A]/45">{icon}</span>
         <input
           type={type}
           value={value}
           onChange={onChange}
           placeholder={placeholder}
           autoComplete={autoComplete}
-          className="w-full bg-transparent text-[15px] outline-none placeholder:text-slate-400"
+          className="w-full bg-transparent text-[15px] text-[#0D1F1A] outline-none placeholder:text-[#0D1F1A]/35"
         />
         {rightSlot}
       </div>
-      {error ? <div className="mt-1 text-sm text-rose-600">{error}</div> : null}
+      {error ? <div className="mt-1.5 text-xs font-semibold text-rose-600">{error}</div> : null}
     </label>
   )
 }
@@ -35,12 +44,12 @@ export default function AuthPage({ mode = 'login' }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' })
   const [errors, setErrors] = useState({})
 
-  const fromPath = useMemo(() => location.state?.from?.pathname || '/', [location.state])
+  const fromPath = useMemo(() => location.state?.from?.pathname || '/dashboard', [location.state])
 
   useEffect(() => {
     if (initializing) return
     if (isAuthenticated) {
-      navigate('/', { replace: true })
+      navigate('/dashboard', { replace: true })
       return
     }
     if (queryErrorShown) return
@@ -105,57 +114,164 @@ export default function AuthPage({ mode = 'login' }) {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,rgba(96,165,250,0.3),transparent_30%),radial-gradient(circle_at_top_right,rgba(244,114,182,0.24),transparent_28%),linear-gradient(180deg,#f8fbff_0%,#eef4ff_100%)] px-4 py-6 text-slate-900 sm:px-6 lg:px-8">
-      <div className="absolute left-[-6rem] top-20 h-56 w-56 rounded-full bg-sky-200/50 blur-3xl" />
-      <div className="absolute right-[-4rem] top-40 h-72 w-72 rounded-full bg-pink-200/50 blur-3xl" />
-      <div className="mx-auto grid min-h-[calc(100vh-3rem)] w-full max-w-7xl grid-cols-1 items-stretch gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="relative hidden overflow-hidden rounded-[2rem] border border-white/50 bg-white/40 p-8 shadow-[0_30px_90px_rgba(76,97,145,0.14)] backdrop-blur-xl lg:flex lg:flex-col lg:justify-between">
-          <div>
-            <div className="inline-flex items-center rounded-full border border-sky-200/70 bg-white/70 px-4 py-2 text-sm font-semibold text-sky-700 shadow-sm">
-              VoxDocs secure access
+    <div className="relative min-h-screen overflow-hidden bg-white px-4 py-6 text-[#0D1F1A] sm:px-6 lg:px-8">
+      {/* Subtle acoustic glass ambient orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute right-[8%] top-12 h-[420px] w-[420px] rounded-full bg-[#0F9D7A]/[0.07] blur-[110px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-10 left-[4%] h-[320px] w-[320px] rounded-full bg-[#0D1F1A]/[0.05] blur-[100px]"
+      />
+
+      <div className="relative mx-auto grid min-h-[calc(100vh-3rem)] w-full max-w-7xl grid-cols-1 items-stretch gap-8 lg:grid-cols-[1.05fr_0.95fr]">
+        {/* Left Deep Forest Glass Showcase */}
+        <motion.section
+          initial={{ opacity: 0, x: -18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+          className="relative hidden overflow-hidden rounded-[2.25rem] border border-[#0D1F1A]/15 bg-[#0D1F1A] p-10 text-white shadow-[0_32px_90px_rgba(13,31,26,0.18)] lg:flex lg:flex-col lg:justify-between"
+        >
+          <img
+            src="/images/footer-bg.jpg"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0D1F1A]/90 via-[#0D1F1A]/70 to-[#0D1F1A]/95"
+          />
+
+          <div className="relative z-10">
+            <div className="flex items-center justify-between">
+              <Link to="/" className="inline-flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/20 bg-white/10 backdrop-blur-xl">
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
+                    <rect x="4" y="8" width="2.4" height="8" rx="1.2" fill="#FFFFFF" />
+                    <rect x="8.8" y="4" width="2.4" height="16" rx="1.2" fill="#0F9D7A" />
+                    <rect x="13.6" y="6.5" width="2.4" height="11" rx="1.2" fill="#FFFFFF" />
+                    <rect x="18.4" y="9.5" width="2.4" height="5" rx="1.2" fill="#0F9D7A" />
+                  </svg>
+                </span>
+                <span className="text-lg font-bold tracking-tight text-white">
+                  Vox<span className="text-[#0F9D7A]">Docs</span>
+                </span>
+              </Link>
+
+              <Link
+                to="/"
+                className="rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white/85 backdrop-blur-md transition hover:border-[#0F9D7A] hover:text-white"
+              >
+                ← Back to Home
+              </Link>
             </div>
-            <h1 className="mt-8 max-w-xl text-5xl font-semibold tracking-tight text-slate-900">
+
+            <div className="mt-10 inline-flex items-center gap-2 rounded-full border border-[#0F9D7A]/40 bg-[#0F9D7A]/15 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-[#0F9D7A]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0F9D7A]" />
+              Acoustic Workspace Access
+            </div>
+
+            <h1 className="mt-6 max-w-xl text-4xl font-bold leading-[1.08] tracking-tight text-white xl:text-5xl">
               Keep every document conversation in one private workspace.
             </h1>
-            <p className="mt-5 max-w-lg text-lg leading-8 text-slate-600">
-              Sign in with email or Google, keep your sessions locked behind a JWT cookie, and jump straight into your document knowledge base.
+            <p className="mt-5 max-w-lg text-base leading-relaxed text-white/70">
+              Sign in with email or Google OAuth. Your PDFs, semantic vector chunks,
+              and voice sessions stay isolated behind your own JWT workspace.
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            {[
-              ['Secure auth', 'JWT cookie + protected routes'],
-              ['Google ready', 'OAuth with automatic account creation'],
-              ['Responsive', 'Built for mobile and desktop'],
-              ['Reusable', 'Shared auth context and toasts'],
-            ].map(([title, description]) => (
-              <div key={title} className="rounded-2xl border border-white/70 bg-white/75 p-4 shadow-[0_12px_30px_rgba(76,97,145,0.08)]">
-                <div className="font-semibold text-slate-900">{title}</div>
-                <div className="mt-1 text-slate-600">{description}</div>
+          <div className="relative z-10 space-y-5">
+            {/* Live Acoustic Waveform Strip */}
+            <div className="rounded-2xl border border-white/15 bg-white/[0.06] p-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-white/75">
+                <span>Whisper + ElevenLabs Pipeline</span>
+                <span className="text-[#0F9D7A]">Encrypted JWT</span>
               </div>
-            ))}
-          </div>
-        </section>
+              <div className="mt-3 flex h-7 items-end justify-between gap-1.5">
+                {AUTH_BARS.map((h, idx) => (
+                  <motion.span
+                    key={idx}
+                    animate={{ height: [`${h * 0.4}%`, `${h}%`, `${h * 0.45}%`] }}
+                    transition={{
+                      duration: 1.1 + (idx % 4) * 0.18,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                      delay: idx * 0.05,
+                    }}
+                    className={`w-full rounded-full ${idx % 3 === 0 ? 'bg-[#0F9D7A]' : 'bg-white/75'}`}
+                  />
+                ))}
+              </div>
+            </div>
 
-        <section className="flex items-center justify-center">
-          <div className="w-full max-w-xl rounded-[2rem] border border-white/70 bg-white/75 p-6 shadow-[0_30px_90px_rgba(76,97,145,0.14)] backdrop-blur-xl sm:p-8">
-            <div className="mb-8 flex items-center justify-between">
+            <div className="grid grid-cols-2 gap-3.5 text-sm">
+              {[
+                ['JWT HttpOnly Auth', 'Protected session cookies & routes'],
+                ['Google OAuth 2.0', 'Instant sign-in with auto-provisioning'],
+                ['Per-User Vectors', 'Qdrant & FAISS namespace filtering'],
+                ['Voice + RAG Ready', 'Whisper STT, Groq LLM & ElevenLabs'],
+              ].map(([title, description]) => (
+                <div
+                  key={title}
+                  className="rounded-2xl border border-white/12 bg-white/[0.06] p-4 backdrop-blur-xl"
+                >
+                  <div className="font-bold text-white">{title}</div>
+                  <div className="mt-1 text-xs leading-relaxed text-white/65">{description}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </motion.section>
+
+        {/* Right Glassmorphic Auth Form */}
+        <motion.section
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col items-center justify-center"
+        >
+          <div className="mb-4 flex w-full max-w-xl items-center justify-between lg:hidden">
+            <Link to="/" className="inline-flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#0D1F1A]/15 bg-white shadow-sm">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
+                  <rect x="4" y="8" width="2.4" height="8" rx="1.2" fill="#0D1F1A" />
+                  <rect x="8.8" y="4" width="2.4" height="16" rx="1.2" fill="#0F9D7A" />
+                  <rect x="13.6" y="6.5" width="2.4" height="11" rx="1.2" fill="#0D1F1A" />
+                  <rect x="18.4" y="9.5" width="2.4" height="5" rx="1.2" fill="#0F9D7A" />
+                </svg>
+              </span>
+              <span className="text-base font-bold tracking-tight text-[#0D1F1A]">
+                Vox<span className="text-[#0F9D7A]">Docs</span>
+              </span>
+            </Link>
+            <Link to="/" className="text-xs font-semibold text-[#0D1F1A]/70 hover:text-[#0F9D7A]">
+              ← Back to Home
+            </Link>
+          </div>
+
+          <div className="w-full max-w-xl rounded-[2.25rem] border border-[#0D1F1A]/12 bg-white/80 p-6 shadow-[0_28px_80px_rgba(13,31,26,0.08)] backdrop-blur-2xl sm:p-9">
+            <div className="mb-7 flex items-center justify-between">
               <div>
-                <div className="text-sm font-semibold uppercase tracking-[0.28em] text-sky-600">VoxDocs</div>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                <div className="text-xs font-bold uppercase tracking-[0.24em] text-[#0F9D7A]">
+                  {isSignup ? 'Get Started' : 'Member Sign In'}
+                </div>
+                <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#0D1F1A]">
                   {isSignup ? 'Create your account' : 'Welcome back'}
                 </h2>
-                <p className="mt-2 text-sm text-slate-600">
+                <p className="mt-1.5 text-sm text-[#0D1F1A]/65">
                   {isSignup
-                    ? 'Create an account to keep your document assistant personal.'
-                    : 'Sign in to continue your document sessions.'}
+                    ? 'Create an account to launch your private acoustic document workspace.'
+                    : 'Sign in to resume your documents and voice sessions.'}
                 </p>
               </div>
-              <div className="hidden h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-fuchsia-400 text-white shadow-lg sm:flex">
-                <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M7 4h8l4 4v12H7z" />
-                  <path d="M9 12h6" />
-                  <path d="M9 16h6" />
+              <div className="hidden h-12 w-12 items-center justify-center rounded-2xl bg-[#0D1F1A] text-white shadow-md sm:flex">
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true">
+                  <rect x="4" y="8" width="2.4" height="8" rx="1.2" fill="#FFFFFF" />
+                  <rect x="8.8" y="4" width="2.4" height="16" rx="1.2" fill="#0F9D7A" />
+                  <rect x="13.6" y="6.5" width="2.4" height="11" rx="1.2" fill="#FFFFFF" />
+                  <rect x="18.4" y="9.5" width="2.4" height="5" rx="1.2" fill="#0F9D7A" />
                 </svg>
               </div>
             </div>
@@ -163,19 +279,19 @@ export default function AuthPage({ mode = 'login' }) {
             <button
               type="button"
               onClick={startGoogleLogin}
-              className="group flex w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 text-[15px] font-semibold text-slate-700 shadow-[0_12px_30px_rgba(76,97,145,0.08)] transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_16px_40px_rgba(76,97,145,0.12)]"
+              className="group flex w-full items-center justify-center gap-3 rounded-2xl border border-[#0D1F1A]/15 bg-white px-4 py-3.5 text-[15px] font-semibold text-[#0D1F1A] shadow-[0_10px_28px_rgba(13,31,26,0.05)] transition duration-200 hover:-translate-y-0.5 hover:border-[#0F9D7A] hover:shadow-[0_14px_34px_rgba(13,31,26,0.09)]"
             >
               <GoogleIcon className="h-5 w-5 transition-transform duration-200 group-hover:scale-105" />
               Continue with Google
             </button>
 
-            <div className="my-6 flex items-center gap-4 text-xs font-semibold uppercase tracking-[0.24em] text-slate-400">
-              <span className="h-px flex-1 bg-slate-200" />
+            <div className="my-6 flex items-center gap-4 text-[11px] font-bold uppercase tracking-[0.22em] text-[#0D1F1A]/40">
+              <span className="h-px flex-1 bg-[#0D1F1A]/10" />
               or use email
-              <span className="h-px flex-1 bg-slate-200" />
+              <span className="h-px flex-1 bg-[#0D1F1A]/10" />
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               {isSignup ? (
                 <AuthField
                   icon={<UserIcon />}
@@ -212,7 +328,7 @@ export default function AuthPage({ mode = 'login' }) {
                   <button
                     type="button"
                     onClick={() => setShowPassword(previous => !previous)}
-                    className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
+                    className="rounded-full p-2 text-[#0D1F1A]/50 transition hover:bg-[#0D1F1A]/5 hover:text-[#0D1F1A]"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOffIcon /> : <EyeIcon />}
@@ -236,23 +352,23 @@ export default function AuthPage({ mode = 'login' }) {
               <button
                 type="submit"
                 disabled={loading}
-                className="flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-500 to-fuchsia-500 px-4 py-3.5 text-[15px] font-semibold text-white shadow-[0_18px_40px_rgba(79,70,229,0.24)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_22px_50px_rgba(79,70,229,0.28)] disabled:cursor-not-allowed disabled:opacity-70"
+                className="mt-2 flex w-full items-center justify-center rounded-2xl bg-[#0D1F1A] px-4 py-3.5 text-[15px] font-semibold text-white shadow-[0_14px_30px_rgba(13,31,26,0.18)] transition duration-200 hover:-translate-y-0.5 hover:bg-[#0F9D7A] disabled:cursor-not-allowed disabled:opacity-65"
               >
                 {loading ? 'Please wait...' : isSignup ? 'Create account' : 'Sign in'}
               </button>
             </form>
 
-            <div className="mt-6 text-center text-sm text-slate-600">
-              {isSignup ? 'Already have an account?' : "Need an account?"}{' '}
+            <div className="mt-6 text-center text-sm text-[#0D1F1A]/65">
+              {isSignup ? 'Already have an account?' : 'Need an account?'}{' '}
               <Link
                 to={isSignup ? '/login' : '/signup'}
-                className="font-semibold text-sky-700 transition hover:text-sky-900"
+                className="font-bold text-[#0F9D7A] transition hover:text-[#0D1F1A]"
               >
                 {isSignup ? 'Sign in' : 'Create one'}
               </Link>
             </div>
           </div>
-        </section>
+        </motion.section>
       </div>
     </div>
   )

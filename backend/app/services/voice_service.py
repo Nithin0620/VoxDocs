@@ -2,10 +2,13 @@
 Voice processing service.
 Handles speech-to-text and text-to-speech conversions.
 """
+import asyncio
 import logging
-import io
 from pathlib import Path
-from typing import Tuple, Optional
+from typing import Tuple
+
+from app import config
+from app.utils.errors import UpstreamServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +32,17 @@ class SpeechToTextService:
 
     @property
     def client(self):
-        """Lazy-load OpenAI client."""
+        """Lazy-load the async OpenAI client."""
         if self._client is None:
             try:
-                from openai import OpenAI
-                self._client = OpenAI(api_key=self.openai_api_key)
-            except ImportError:
-                raise ImportError("openai package not installed")
+                from openai import AsyncOpenAI
+            except ImportError as exc:
+                raise ImportError("openai package not installed") from exc
+            self._client = AsyncOpenAI(
+                api_key=self.openai_api_key,
+                max_retries=config.LLM_MAX_RETRIES,
+                timeout=config.UPSTREAM_TIMEOUT_SECONDS,
+            )
         return self._client
 
     async def transcribe_audio(self, file_path: Path) -> Tuple[str, str, float]:
@@ -51,24 +58,43 @@ class SpeechToTextService:
         try:
             logger.info(f"Transcribing audio: {file_path}")
 
-            with open(file_path, "rb") as audio_file:
-                response = self.client.audio.transcriptions.create(
+            # Read off the event loop, then transcribe without forcing a language
+            # so Whisper can auto-detect.
+            audio_bytes = await asyncio.to_thread(file_path.read_bytes)
+            try:
+                response = await self.client.audio.transcriptions.create(
                     model=self.model,
-                    file=audio_file,
-                    language="en"  # English only for simplicity
+                    file=(file_path.name, audio_bytes),
+                    response_format="verbose_json",
                 )
+            except Exception as exc:
+                logger.error(f"Error transcribing audio: {exc}")
+                raise UpstreamServiceError(
+                    "Speech-to-text provider failed. Please retry shortly.",
+                    service="whisper",
+                    status_code=503,
+                ) from exc
 
             text = response.text
-
-            # Try to get duration (if available in metadata)
-            duration = self._get_audio_duration(file_path)
+            language = getattr(response, "language", None) or "unknown"
+            duration = getattr(response, "duration", None)
+            if duration is None:
+                duration = await asyncio.to_thread(self._get_audio_duration, file_path)
 
             logger.info(f"Successfully transcribed audio: {len(text)} characters")
-            return text, "english", duration
+            return text, language, float(duration or 0.0)
 
+        except UpstreamServiceError:
+            raise
         except Exception as e:
             logger.error(f"Error transcribing audio: {str(e)}")
             raise
+
+    async def close(self) -> None:
+        """Release the underlying OpenAI/HTTP client."""
+        if self._client is not None:
+            await self._client.close()
+            self._client = None
 
     @staticmethod
     def _get_audio_duration(file_path: Path) -> float:
@@ -120,16 +146,23 @@ class TextToSpeechService:
     Alternatively, can use other TTS services.
     """
 
-    def __init__(self, api_key: str, voice_id: str = "21m00Tcm4TlvDq8ikWAM"):
+    def __init__(
+        self,
+        api_key: str,
+        voice_id: str = "21m00Tcm4TlvDq8ikWAM",
+        model: str = None,
+    ):
         """
         Initialize text-to-speech service.
         
         Args:
             api_key: ElevenLabs API key
             voice_id: Voice ID to use (default: Rachel)
+            model: ElevenLabs model id (defaults to multilingual v2)
         """
         self.api_key = api_key
         self.voice_id = voice_id
+        self.model = model or config.ELEVENLABS_MODEL
 
     async def synthesize_speech(self, text: str, output_path: Path) -> Tuple[Path, float]:
         """
@@ -145,43 +178,52 @@ class TextToSpeechService:
         try:
             logger.info(f"Synthesizing speech: {len(text)} characters")
 
-            import requests
+            import httpx
 
             url = f"https://api.elevenlabs.io/v1/text-to-speech/{self.voice_id}"
-
             headers = {
                 "xi-api-key": self.api_key,
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
             }
-
             data = {
                 "text": text,
-                "model_id": "eleven_monolingual_v1",
+                "model_id": self.model,
                 "voice_settings": {
                     "stability": 0.5,
-                    "similarity_boost": 0.75
-                }
+                    "similarity_boost": 0.75,
+                },
             }
 
-            response = requests.post(url, json=data, headers=headers, timeout=30)
+            async with httpx.AsyncClient(timeout=config.UPSTREAM_TIMEOUT_SECONDS) as client:
+                response = await client.post(url, json=data, headers=headers)
 
             if response.status_code != 200:
-                logger.error(f"ElevenLabs API error: {response.status_code}")
-                raise ValueError(f"TTS API error: {response.text}")
+                logger.error("ElevenLabs API error: %s", response.status_code)
+                raise UpstreamServiceError(
+                    "Text-to-speech provider failed. Please retry shortly.",
+                    service="elevenlabs",
+                    status_code=503,
+                )
 
-            # Save audio file
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(output_path, "wb") as f:
-                f.write(response.content)
+            def _write() -> None:
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_bytes(response.content)
 
-            duration = self._get_audio_duration(output_path)
+            await asyncio.to_thread(_write)
+            duration = await asyncio.to_thread(self._get_audio_duration, output_path)
 
             logger.info(f"Successfully synthesized speech: {output_path}")
             return output_path, duration
 
+        except UpstreamServiceError:
+            raise
         except Exception as e:
             logger.error(f"Error synthesizing speech: {str(e)}")
-            raise
+            raise UpstreamServiceError(
+                "Text-to-speech provider failed. Please retry shortly.",
+                service="elevenlabs",
+                status_code=503,
+            ) from e
 
     @staticmethod
     def _get_audio_duration(file_path: Path) -> float:

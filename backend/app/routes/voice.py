@@ -3,32 +3,20 @@ Voice processing routes.
 Handles speech-to-text and text-to-speech conversions.
 """
 import logging
+import uuid
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from fastapi.responses import FileResponse
+from app.dependencies.services import get_stt_service, get_tts_service
 from app.models.request_models import TextToSpeechRequest
 from app.models.response_models import TranscriptionResponse, SpeechResponse
 from app.services.voice_service import SpeechToTextService, TextToSpeechService
+from app.utils.errors import UpstreamServiceError
+from app.utils.files import safe_stored_filename, sanitize_filename
 from app import config
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/voice", tags=["voice"])
-
-
-def get_stt_service() -> SpeechToTextService:
-    """Dependency injection for speech-to-text service."""
-    return SpeechToTextService(
-        openai_api_key=config.OPENAI_API_KEY,
-        model=config.WHISPER_MODEL
-    )
-
-
-def get_tts_service() -> TextToSpeechService:
-    """Dependency injection for text-to-speech service."""
-    return TextToSpeechService(
-        api_key=config.ELEVENLABS_API_KEY,
-        voice_id=config.ELEVENLABS_VOICE_ID
-    )
 
 
 @router.post("/speech-to-text", response_model=TranscriptionResponse)
@@ -54,12 +42,17 @@ async def speech_to_text(
     - 500: Processing error
     """
     try:
-        # Validate file type
-        valid_types = {"audio/mpeg", "audio/wav", "audio/webm", "audio/mp4"}
-        if file.content_type not in valid_types:
+        # Validate file type. Browsers often append parameters such as
+        # ";codecs=opus", so compare only the base MIME type.
+        base_type = (file.content_type or "").split(";")[0].strip().lower()
+        valid_types = {
+            "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
+            "audio/webm", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/ogg",
+        }
+        if base_type not in valid_types:
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid audio file type. Supported: {valid_types}"
+                detail=f"Invalid audio file type. Supported: {sorted(valid_types)}"
             )
 
         # Read file
@@ -72,19 +65,22 @@ async def speech_to_text(
                 detail="Audio file too large. Maximum size: 25MB"
             )
 
-        # Save temporarily
-        file_path = config.UPLOADS_DIR / file.filename
+        # Save temporarily using a safe, unique on-disk name.
+        display_name = sanitize_filename(file.filename, fallback="audio")
+        stored_name = safe_stored_filename(file.filename, fallback="audio")
+        file_path = config.UPLOADS_DIR / stored_name
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         with open(file_path, "wb") as f:
             f.write(content)
 
-        # Transcribe
-        logger.info(f"Transcribing audio: {file.filename}")
-        text, language, duration = await stt_service.transcribe_audio(file_path)
-
-        # Clean up temp file
-        file_path.unlink()
+        try:
+            # Transcribe
+            logger.info(f"Transcribing audio: {display_name}")
+            text, language, duration = await stt_service.transcribe_audio(file_path)
+        finally:
+            # Always clean up the temp file, even if transcription fails.
+            file_path.unlink(missing_ok=True)
 
         return TranscriptionResponse(
             text=text,
@@ -94,11 +90,13 @@ async def speech_to_text(
 
     except HTTPException:
         raise
+    except UpstreamServiceError:
+        raise
     except Exception as e:
         logger.error(f"Error transcribing audio: {str(e)}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error transcribing audio: {str(e)}"
+            detail="Error transcribing audio"
         )
 
 
@@ -138,22 +136,24 @@ async def text_to_speech(
 
         # Generate speech
         logger.info(f"Generating speech for text: {len(request.text)} characters")
-        output_path = config.UPLOADS_DIR / f"speech_{hash(request.text) % 10000}.mp3"
+        output_path = config.UPLOADS_DIR / f"speech_{uuid.uuid4().hex}.mp3"
         audio_path, duration = await tts_service.synthesize_speech(request.text, output_path)
 
         return SpeechResponse(
-            audio_url=f"/api/v1/audio/{audio_path.name}",
+            audio_url=config.build_audio_url(audio_path.name),
             text=request.text,
             duration=duration
         )
 
     except HTTPException:
         raise
+    except UpstreamServiceError:
+        raise
     except Exception as e:
         logger.error(f"Error generating speech: {str(e)}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error generating speech: {str(e)}"
+            detail="Error generating speech"
         )
 
 
@@ -171,9 +171,12 @@ async def download_audio(filename: str):
     - 404: File not found
     """
     try:
-        file_path = config.UPLOADS_DIR / filename
+        # Never trust the path component from the client; take only the basename
+        # so requests like "../../etc/passwd" cannot escape the uploads dir.
+        safe_name = Path(filename).name
+        file_path = config.UPLOADS_DIR / safe_name
 
-        if not file_path.exists():
+        if not file_path.exists() or not file_path.is_file():
             raise HTTPException(
                 status_code=404,
                 detail="Audio file not found"
@@ -182,7 +185,7 @@ async def download_audio(filename: str):
         return FileResponse(
             file_path,
             media_type="audio/mpeg",
-            filename=filename
+            filename=safe_name
         )
 
     except HTTPException:

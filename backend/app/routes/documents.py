@@ -1,21 +1,24 @@
-"""
-Document management routes.
-Tracks and retrieves information about uploaded documents.
-"""
+"""Document management routes scoped to the authenticated user."""
 import logging
-from fastapi import APIRouter, HTTPException, Depends
-from app.services.document_service import DocumentService
 from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+
+from app.db.models import User
+from app.dependencies.auth import require_current_user
+from app.dependencies.services import get_document_service, get_vector_store
+from app.services.document_service import DocumentService
+from app.utils.errors import UpstreamServiceError
+from app.utils.vector_store import BaseVectorStore
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-# === Pydantic models ===
-
 class DocumentResponse(BaseModel):
     """Document response model"""
+
     id: str = Field(..., description="Document ID")
     filename: str = Field(..., description="Original filename")
     file_path: str = Field(..., description="Storage path")
@@ -23,10 +26,12 @@ class DocumentResponse(BaseModel):
     chunk_count: int = Field(..., description="Number of chunks")
     file_size: int = Field(..., description="File size in bytes")
     embedding_count: int = Field(..., description="Number of embeddings")
+    status: str = Field(..., description="Processing status")
 
 
 class DocumentStatistics(BaseModel):
     """Document statistics"""
+
     total_documents: int
     total_size_bytes: int
     total_chunks: int
@@ -35,122 +40,79 @@ class DocumentStatistics(BaseModel):
     average_chunks_per_doc: float
 
 
-# === Dependency injection ===
+def _serialize(document) -> DocumentResponse:
+    return DocumentResponse(
+        id=str(document.id),
+        filename=document.filename,
+        file_path=document.file_path,
+        uploaded_at=document.uploaded_at.isoformat(),
+        chunk_count=document.chunk_count,
+        file_size=document.file_size,
+        embedding_count=document.embedding_count,
+        status=document.status,
+    )
 
-def get_document_service() -> DocumentService:
-    """Dependency injection for document service."""
-    return DocumentService()
-
-
-# === Routes ===
 
 @router.get("", response_model=List[DocumentResponse])
 async def get_all_documents(
-    document_service: DocumentService = Depends(get_document_service)
+    current_user: User = Depends(require_current_user),
+    document_service: DocumentService = Depends(get_document_service),
 ) -> List[DocumentResponse]:
-    """
-    Retrieve all uploaded documents.
-    Sorted by upload time (newest first).
-    
-    Returns:
-    - List of documents with metadata
-    
-    Raises:
-    - 500: Database error
-    """
+    """Retrieve all documents owned by the current user (newest first)."""
     try:
-        logger.info("Retrieving all documents")
-        documents = await document_service.get_all_documents()
-        
-        return [
-            DocumentResponse(
-                id=str(doc.id),
-                filename=doc.filename,
-                file_path=doc.file_path,
-                uploaded_at=doc.uploaded_at.isoformat(),
-                chunk_count=doc.chunk_count,
-                file_size=doc.file_size,
-                embedding_count=doc.embedding_count
-            )
-            for doc in documents
-        ]
-        
-    except Exception as e:
-        logger.error(f"Error retrieving documents: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error retrieving documents"
-        )
+        documents = await document_service.get_all_documents(str(current_user.id))
+        return [_serialize(document) for document in documents]
+    except Exception as exc:
+        logger.error("Error retrieving documents: %s", exc)
+        raise HTTPException(status_code=500, detail="Error retrieving documents") from exc
 
 
 @router.get("/{doc_id}", response_model=DocumentResponse)
 async def get_document(
     doc_id: str,
-    document_service: DocumentService = Depends(get_document_service)
+    current_user: User = Depends(require_current_user),
+    document_service: DocumentService = Depends(get_document_service),
 ) -> DocumentResponse:
-    """
-    Get details of a specific document.
-    
-    Path parameters:
-    - **doc_id**: Document ID
-    
-    Returns:
-    - Document metadata
-    
-    Raises:
-    - 404: Document not found
-    - 500: Database error
-    """
+    """Get one document owned by the current user."""
     try:
-        logger.info(f"Retrieving document: {doc_id}")
-        doc = await document_service.get_document(doc_id)
-        
-        return DocumentResponse(
-            id=str(doc.id),
-            filename=doc.filename,
-            file_path=doc.file_path,
-            uploaded_at=doc.uploaded_at.isoformat(),
-            chunk_count=doc.chunk_count,
-            file_size=doc.file_size,
-            embedding_count=doc.embedding_count
-        )
-        
-    except ValueError as e:
-        logger.warning(f"Document not found: {doc_id}")
-        raise HTTPException(
-            status_code=404,
-            detail=str(e)
-        )
-    except Exception as e:
-        logger.error(f"Error retrieving document: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error retrieving document"
-        )
+        document = await document_service.get_document(doc_id, str(current_user.id))
+        return _serialize(document)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Error retrieving document: %s", exc)
+        raise HTTPException(status_code=500, detail="Error retrieving document") from exc
+
+
+@router.delete("/{doc_id}")
+async def delete_document(
+    doc_id: str,
+    current_user: User = Depends(require_current_user),
+    document_service: DocumentService = Depends(get_document_service),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> dict:
+    """Delete a document, its vectors, and its stored file."""
+    try:
+        await document_service.delete_document(doc_id, str(current_user.id), vector_store)
+        return {"success": True, "message": f"Document {doc_id} deleted"}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except UpstreamServiceError:
+        raise
+    except Exception as exc:
+        logger.error("Error deleting document: %s", exc)
+        raise HTTPException(status_code=500, detail="Error deleting document") from exc
 
 
 @router.get("/stats/overview", response_model=DocumentStatistics)
 async def get_document_statistics(
-    document_service: DocumentService = Depends(get_document_service)
+    current_user: User = Depends(require_current_user),
+    document_service: DocumentService = Depends(get_document_service),
 ) -> DocumentStatistics:
-    """
-    Get overall statistics about uploaded documents.
-    
-    Returns:
-    - Statistics including total documents, size, chunks, etc.
-    
-    Raises:
-    - 500: Database error
-    """
+    """Get document statistics for the current user."""
     try:
-        logger.info("Retrieving document statistics")
-        stats = await document_service.get_document_stats()
-        
+        stats = await document_service.get_document_stats(str(current_user.id))
         return DocumentStatistics(**stats)
-        
-    except Exception as e:
-        logger.error(f"Error retrieving statistics: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error retrieving statistics"
-        )
+    except Exception as exc:
+        logger.error("Error retrieving statistics: %s", exc)
+        raise HTTPException(status_code=500, detail="Error retrieving statistics") from exc

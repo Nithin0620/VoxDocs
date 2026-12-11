@@ -71,6 +71,7 @@ class Document(Document):
     Uploaded document metadata.
     Tracks which documents have been uploaded and processed.
     """
+    user_id: Optional[str] = Field(default=None, description="Owning user ID")
     filename: str = Field(..., description="Original filename")
     file_path: str = Field(..., description="Path to stored file")
     uploaded_at: datetime = Field(default_factory=datetime.utcnow, description="Upload timestamp")
@@ -81,7 +82,10 @@ class Document(Document):
 
     class Settings:
         name = "documents"
-        indexes = ["uploaded_at", "filename"]
+        indexes = [
+            IndexModel([("user_id", 1), ("uploaded_at", -1)]),
+            IndexModel([("user_id", 1), ("filename", 1)]),
+        ]
 
     def __repr__(self) -> str:
         return f"<Document {self.id}: {self.filename}>"

@@ -4,16 +4,20 @@ Handles question answering based on uploaded documents.
 Integrates with chat session management via ChatService.
 """
 import logging
+import uuid
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
+from app.db.models import User
+from app.dependencies.auth import require_current_user
+from app.dependencies.services import get_chat_service, get_rag_service, get_tts_service
 from app.models.request_models import QuestionRequest
 from app.models.response_models import AnswerResponse
 from app.services.rag_service import RAGService
 from app.services.voice_service import TextToSpeechService
 from app.services.chat_service import ChatService
+from app.utils.errors import UpstreamServiceError
 from app import config
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ask", tags=["query"])
@@ -28,42 +32,14 @@ class SessionQuestionRequest(BaseModel):
     include_audio: Optional[bool] = Field(default=False, description="Whether to include audio response")
 
 
-# === Dependency injection ===
-
-def get_rag_service() -> RAGService:
-    """Dependency injection for RAG service."""
-    return RAGService(
-        openai_api_key=config.OPENAI_API_KEY,
-        faiss_index_path=config.FAISS_INDEX_PATH,
-        faiss_metadata_path=config.FAISS_METADATA_PATH,
-        embedding_model=config.OPENAI_EMBEDDING_MODEL,
-        llm_model=config.OPENAI_MODEL,
-        chunk_size=config.MAX_CHUNK_SIZE,
-        chunk_overlap=config.CHUNK_OVERLAP,
-        top_k=config.TOP_K_RESULTS
-    )
-
-
-def get_tts_service() -> TextToSpeechService:
-    """Dependency injection for TTS service."""
-    return TextToSpeechService(
-        api_key=config.ELEVENLABS_API_KEY,
-        voice_id=config.ELEVENLABS_VOICE_ID
-    )
-
-
-def get_chat_service(rag_service: RAGService = Depends(get_rag_service)) -> ChatService:
-    """Dependency injection for chat service."""
-    return ChatService(rag_service)
-
-
 # === Routes ===
 
 @router.post("/", response_model=AnswerResponse)
 async def ask_question(
     request: QuestionRequest,
+    current_user: User = Depends(require_current_user),
     rag_service: RAGService = Depends(get_rag_service),
-    tts_service: TextToSpeechService = Depends(get_tts_service)
+    tts_service: TextToSpeechService = Depends(get_tts_service),
 ) -> AnswerResponse:
     """
     Ask a question about the uploaded documents and get an answer.
@@ -92,58 +68,58 @@ async def ask_question(
                 detail="Question cannot be empty"
             )
 
-        # Query documents
-        logger.info(f"Processing question: {request.question}")
-        answer, sources, confidence = await rag_service.query(request.question)
+        # Query documents scoped to the current user
+        logger.info("Processing question: %s", request.question)
+        answer, sources, confidence = await rag_service.query(
+            request.question, str(current_user.id)
+        )
 
-        # Check if documents were found
         if not sources:
             logger.warning("No relevant documents found")
             return AnswerResponse(
                 answer="No relevant documents found. Please upload documents first.",
                 sources=[],
                 audio_url=None,
-                confidence=0.0
+                confidence=0.0,
             )
 
         audio_url = None
-
-        # Generate audio response if requested
         if request.include_audio:
             try:
                 logger.info("Generating audio response")
-                audio_path = config.UPLOADS_DIR / f"answer_{hash(answer) % 10000}.mp3"
-                audio_path, duration = await tts_service.synthesize_speech(answer, audio_path)
-                audio_url = f"/api/v1/audio/{audio_path.name}"
-                logger.info(f"Generated audio response: {audio_url}")
-            except Exception as e:
-                logger.error(f"Error generating audio: {str(e)}")
-                # Continue without audio if TTS fails
+                audio_path = config.UPLOADS_DIR / f"answer_{uuid.uuid4().hex}.mp3"
+                audio_path, _ = await tts_service.synthesize_speech(answer, audio_path)
+                audio_url = config.build_audio_url(audio_path.name)
+                logger.info("Generated audio response: %s", audio_url)
+            except Exception as exc:
+                logger.error("Error generating audio: %s", exc)
                 audio_url = None
 
         return AnswerResponse(
             answer=answer,
             sources=sources,
             audio_url=audio_url,
-            confidence=min(confidence, 1.0)  # Ensure confidence is between 0-1
+            confidence=confidence,
         )
 
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Error processing question: {str(e)}")
+    except UpstreamServiceError:
+        raise
+    except Exception as exc:
+        logger.error("Error processing question: %s", exc)
         raise HTTPException(
-            status_code=500,
-            detail=f"Error processing question: {str(e)}"
-        )
+            status_code=500, detail="Error processing question"
+        ) from exc
 
 
 @router.post("/session", response_model=AnswerResponse)
 async def ask_question_with_session(
     request: SessionQuestionRequest,
+    current_user: User = Depends(require_current_user),
     rag_service: RAGService = Depends(get_rag_service),
     tts_service: TextToSpeechService = Depends(get_tts_service),
-    chat_service: ChatService = Depends(get_chat_service)
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> AnswerResponse:
     """
     Ask a question with session context.
@@ -191,32 +167,31 @@ async def ask_question_with_session(
                 detail=f"Session {request.session_id} not found"
             )
 
-        # Query documents
-        logger.info(f"Processing question: {request.question}")
-        answer, sources, confidence = await rag_service.query(request.question)
+        # Query documents scoped to the current user
+        logger.info("Processing question: %s", request.question)
+        answer, sources, confidence = await rag_service.query(
+            request.question, str(current_user.id)
+        )
 
-        # Check if documents were found
         if not sources:
             logger.warning("No relevant documents found")
             return AnswerResponse(
                 answer="No relevant documents found. Please upload documents first.",
                 sources=[],
                 audio_url=None,
-                confidence=0.0
+                confidence=0.0,
             )
 
         audio_url = None
-
-        # Generate audio response if requested
         if request.include_audio:
             try:
                 logger.info("Generating audio response")
-                audio_path = config.UPLOADS_DIR / f"answer_{hash(answer) % 10000}.mp3"
-                audio_path, duration = await tts_service.synthesize_speech(answer, audio_path)
-                audio_url = f"/api/v1/audio/{audio_path.name}"
-                logger.info(f"Generated audio response: {audio_url}")
-            except Exception as e:
-                logger.error(f"Error generating audio: {str(e)}")
+                audio_path = config.UPLOADS_DIR / f"answer_{uuid.uuid4().hex}.mp3"
+                audio_path, _ = await tts_service.synthesize_speech(answer, audio_path)
+                audio_url = config.build_audio_url(audio_path.name)
+                logger.info("Generated audio response: %s", audio_url)
+            except Exception as exc:
+                logger.error("Error generating audio: %s", exc)
                 audio_url = None
 
         # Store message in database
@@ -244,14 +219,15 @@ async def ask_question_with_session(
             answer=answer,
             sources=sources,
             audio_url=audio_url,
-            confidence=min(confidence, 1.0)
+            confidence=confidence,
         )
 
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Error processing question: {str(e)}")
+    except UpstreamServiceError:
+        raise
+    except Exception as exc:
+        logger.error("Error processing question: %s", exc)
         raise HTTPException(
-            status_code=500,
-            detail=f"Error processing question: {str(e)}"
-        )
+            status_code=500, detail="Error processing question"
+        ) from exc

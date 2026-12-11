@@ -37,8 +37,10 @@ class AnswerResponse(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "answer": "According to the document, the main topic is...",
-                "sources": ["Section 1.1, Page 2"],
+                "answer": "According to the document, the main topic is... [S1]",
+                "sources": [
+                    'report.pdf (chunk 4, page 2): "The main topic of this document is..."'
+                ],
                 "audio_url": None,
                 "confidence": 0.92
             }
@@ -70,7 +72,7 @@ class SpeechResponse(BaseModel):
     class Config:
         json_schema_extra = {
             "example": {
-                "audio_url": "/api/v1/audio/12345.mp3",
+                "audio_url": "/api/v1/voice/audio/12345.mp3",
                 "text": "Here is the answer to your question...",
                 "duration": 5.2
             }

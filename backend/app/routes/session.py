@@ -4,9 +4,8 @@ Handles chat session lifecycle and history.
 """
 import logging
 from fastapi import APIRouter, HTTPException, Depends
+from app.dependencies.services import get_chat_service
 from app.services.chat_service import ChatService
-from app.services.rag_service import RAGService
-from app import config
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
@@ -37,22 +36,6 @@ class MessageResponse(BaseModel):
     sources: List[str] = Field(default=[], description="Document sources")
     confidence: float = Field(..., ge=0, le=1, description="Confidence score")
     created_at: str = Field(..., description="Message timestamp")
-
-
-# === Dependency injection ===
-
-def get_chat_service(rag_service: RAGService = Depends(lambda: RAGService(
-    openai_api_key=config.OPENAI_API_KEY,
-    faiss_index_path=config.FAISS_INDEX_PATH,
-    faiss_metadata_path=config.FAISS_METADATA_PATH,
-    embedding_model=config.OPENAI_EMBEDDING_MODEL,
-    llm_model=config.OPENAI_MODEL,
-    chunk_size=config.MAX_CHUNK_SIZE,
-    chunk_overlap=config.CHUNK_OVERLAP,
-    top_k=config.TOP_K_RESULTS
-))) -> ChatService:
-    """Dependency injection for chat service."""
-    return ChatService(rag_service)
 
 
 # === Routes ===
@@ -94,7 +77,7 @@ async def create_session(
         logger.error(f"Error creating session: {str(e)}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error creating session: {str(e)}"
+            detail="Error creating session"
         )
 
 
