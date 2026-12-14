@@ -1,4 +1,5 @@
 import React from 'react'
+import { MotionConfig } from 'framer-motion'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './components/AppLayout'
 import AuthCallback from './pages/AuthCallback'
@@ -9,8 +10,7 @@ import Home from './pages/Home'
 import LandingPage from './pages/LandingPage'
 import UploadPage from './pages/UploadPage'
 import DocumentsPage from './pages/DocumentsPage'
-import AskPage from './pages/AskPage'
-import SessionsPage from './pages/SessionsPage'
+import ChatPage from './pages/ChatPage'
 import VoicePage from './pages/VoicePage'
 import ToastStack from './components/ToastStack'
 import { useAuth } from './context/AuthContext'
@@ -28,7 +28,7 @@ function AppRedirect() {
 
 export default function App() {
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <ToastStack />
       <Routes>
         <Route path="/" element={<LandingPage />} />
@@ -40,13 +40,13 @@ export default function App() {
             <Route path="/dashboard" element={<Home />} />
             <Route path="/upload" element={<UploadPage />} />
             <Route path="/documents" element={<DocumentsPage />} />
-            <Route path="/ask" element={<AskPage />} />
-            <Route path="/sessions" element={<SessionsPage />} />
+            <Route path="/ask" element={<ChatPage />} />
+            <Route path="/sessions" element={<Navigate to="/ask" replace />} />
             <Route path="/voice" element={<VoicePage />} />
           </Route>
         </Route>
         <Route path="*" element={<AppRedirect />} />
       </Routes>
-    </>
+    </MotionConfig>
   )
 }

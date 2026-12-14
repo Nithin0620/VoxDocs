@@ -1,5 +1,12 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { getCurrentUser, getGoogleAuthUrl, signIn, signOut, signUp } from '../api'
+import {
+  getCurrentUser,
+  getGoogleAuthUrl,
+  setUnauthorizedHandler,
+  signIn,
+  signOut,
+  signUp,
+} from '../api'
 
 const AuthContext = createContext(null)
 
@@ -15,6 +22,10 @@ export function AuthProvider({ children }) {
   const [initializing, setInitializing] = useState(true)
   const [toasts, setToasts] = useState([])
   const timersRef = useRef(new Map())
+  const pushToastRef = useRef(null)
+  const expiredRef = useRef(false)
+
+  pushToastRef.current = pushToast
 
   useEffect(() => {
     let mounted = true
@@ -45,6 +56,20 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (expiredRef.current) return
+      expiredRef.current = true
+      setUser(null)
+      pushToastRef.current?.({
+        type: 'warning',
+        title: 'Session expired',
+        message: 'Please sign in again to continue.',
+      })
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [])
+
   function pushToast(toast) {
     const id = createToastId()
     setToasts(previous => [...previous, { id, ...toast }])
@@ -66,18 +91,21 @@ export function AuthProvider({ children }) {
   }
 
   async function refreshUser() {
+    expiredRef.current = false
     const response = await getCurrentUser()
     setUser(response.user)
     return response.user
   }
 
   async function handleSignIn(values) {
+    expiredRef.current = false
     const response = await signIn(values)
     setUser(response.user)
     return response.user
   }
 
   async function handleSignUp(values) {
+    expiredRef.current = false
     const response = await signUp(values)
     setUser(response.user)
     return response.user

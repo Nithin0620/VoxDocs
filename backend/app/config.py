@@ -13,18 +13,28 @@ load_dotenv()
 # === Logging Configuration ===
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format='%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] %(message)s',
 )
+from app.utils.logging_context import RequestIDFilter  # noqa: E402
+
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(RequestIDFilter())
+
 logger = logging.getLogger(__name__)
 
 # === File Paths ===
 BASE_DIR = Path(__file__).parent.parent
 UPLOADS_DIR = BASE_DIR / "uploads"
 VECTORS_DIR = BASE_DIR / "vectors"
+# Per-user, auth-protected audio files (TTS output and future stored input).
+AUDIO_STORAGE_DIR = Path(os.getenv("AUDIO_STORAGE_DIR") or (BASE_DIR / "audio_storage"))
+AUDIO_TMP_DIR = Path(os.getenv("AUDIO_TMP_DIR") or (BASE_DIR / "audio_tmp"))
 
 # Create directories if they don't exist
 UPLOADS_DIR.mkdir(exist_ok=True)
 VECTORS_DIR.mkdir(exist_ok=True)
+AUDIO_STORAGE_DIR.mkdir(exist_ok=True)
+AUDIO_TMP_DIR.mkdir(exist_ok=True)
 
 # === API Configuration ===
 API_V1_PREFIX = "/api/v1"
@@ -44,6 +54,14 @@ STRICT_STARTUP = os.getenv(
 # Single source of truth for the audio download route. Always build audio URLs
 # with build_audio_url() so the prefix can never drift from the mounted route.
 AUDIO_ROUTE_PREFIX = f"{API_V1_PREFIX}/voice/audio"
+# Whisper limit is 25 MB and long clips are slow/expensive; cap duration too.
+STT_MAX_SIZE_BYTES = int(os.getenv("STT_MAX_SIZE_BYTES", str(25 * 1024 * 1024)))
+STT_MAX_DURATION_SECONDS = int(os.getenv("STT_MAX_DURATION_SECONDS", "600"))
+# Empty means auto-detect. Set an ISO-639-1 code to force a language.
+STT_LANGUAGE = os.getenv("STT_LANGUAGE", "").strip()
+TTS_TIMEOUT_SECONDS = float(os.getenv("TTS_TIMEOUT_SECONDS", "60"))
+TTS_CACHE_ENABLED = os.getenv("TTS_CACHE_ENABLED", "true").lower() == "true"
+FFMPEG_TIMEOUT_SECONDS = int(os.getenv("FFMPEG_TIMEOUT_SECONDS", "30"))
 
 
 def build_audio_url(filename: str) -> str:
@@ -51,12 +69,25 @@ def build_audio_url(filename: str) -> str:
     return f"{AUDIO_ROUTE_PREFIX}/{filename}"
 
 # === Authentication Configuration ===
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production")
+_DEFAULT_JWT_SECRET = "change-me-in-production"
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_JWT_SECRET)
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
-JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
+JWT_ISSUER = os.getenv("JWT_ISSUER", "voxdocs")
+# Short-lived access tokens; the refresh cookie renews them transparently.
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
+JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("JWT_REFRESH_TOKEN_EXPIRE_DAYS", "30"))
 AUTH_COOKIE_NAME = os.getenv("AUTH_COOKIE_NAME", "voxdocs_access_token")
-AUTH_COOKIE_SECURE = os.getenv("AUTH_COOKIE_SECURE", "false").lower() == "true"
+AUTH_REFRESH_COOKIE_NAME = os.getenv("AUTH_REFRESH_COOKIE_NAME", "voxdocs_refresh_token")
+AUTH_COOKIE_DOMAIN = os.getenv("AUTH_COOKIE_DOMAIN") or None
+AUTH_COOKIE_SECURE = os.getenv(
+    "AUTH_COOKIE_SECURE", "true" if APP_ENV == "production" else "false"
+).lower() == "true"
 AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "lax")
+# Refresh cookie is only sent to API routes, not to static assets or /docs.
+AUTH_REFRESH_COOKIE_PATH = os.getenv("AUTH_REFRESH_COOKIE_PATH", API_V1_PREFIX)
+PASSWORD_MIN_LENGTH = int(os.getenv("PASSWORD_MIN_LENGTH", "8"))
+PASSWORD_RESET_EXPIRE_MINUTES = int(os.getenv("PASSWORD_RESET_EXPIRE_MINUTES", "30"))
+PASSWORD_RESET_URL = os.getenv("PASSWORD_RESET_URL", f"{FRONTEND_URL}/reset-password")
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS", FRONTEND_URL).split(",")
@@ -77,8 +108,11 @@ GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/userinfo.profile",
 ]
 
-if GOOGLE_REDIRECT_URI.startswith("http://") and os.getenv("OAUTHLIB_INSECURE_TRANSPORT") != "1":
-    os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+if GOOGLE_REDIRECT_URI.startswith("http://"):
+    if APP_ENV == "production":
+        raise RuntimeError("GOOGLE_REDIRECT_URI must use https in production.")
+    if os.getenv("OAUTHLIB_INSECURE_TRANSPORT") != "1":
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 
 # === OpenAI Configuration (embeddings + Whisper only) ===
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
@@ -127,6 +161,27 @@ ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")  # Rachel voice
 ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2")
 
+# === Email (password reset only) ===
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+EMAIL_FROM = os.getenv("EMAIL_FROM", "VoxDocs <onboarding@resend.dev>")
+
+# === Security Hardening ===
+SECURITY_HEADERS_ENABLED = os.getenv("SECURITY_HEADERS_ENABLED", "true").lower() == "true"
+HSTS_SECONDS = int(os.getenv("HSTS_SECONDS", "31536000"))
+CSRF_ORIGIN_CHECK = os.getenv("CSRF_ORIGIN_CHECK", "true").lower() == "true"
+
+# === Rate Limiting (in-memory; use a gateway for multi-instance) ===
+RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"
+AUTH_RATE_LIMIT_PER_MINUTE = int(os.getenv("AUTH_RATE_LIMIT_PER_MINUTE", "10"))
+USER_RATE_LIMIT_PER_MINUTE = int(os.getenv("USER_RATE_LIMIT_PER_MINUTE", "60"))
+
+# === Per-user usage caps (admin-configurable) ===
+DAILY_CHAT_REQUESTS = int(os.getenv("DAILY_CHAT_REQUESTS", "200"))
+MONTHLY_TOKENS = int(os.getenv("MONTHLY_TOKENS", "500000"))
+DAILY_UPLOADS = int(os.getenv("DAILY_UPLOADS", "20"))
+MAX_STORAGE_BYTES = int(os.getenv("MAX_STORAGE_BYTES", str(500 * 1024 * 1024)))
+MONTHLY_TTS_CHARS = int(os.getenv("MONTHLY_TTS_CHARS", "100000"))
+
 # === Document Processing ===
 MAX_UPLOAD_SIZE = int(os.getenv("MAX_UPLOAD_SIZE", str(50 * 1024 * 1024)))  # 50 MB default
 
@@ -148,6 +203,34 @@ def get_embedding_dimension(model: str) -> int:
 
 
 # === Validation ===
+_JWT_PLACEHOLDERS = ("change-me", "replace_this", "your_", "changeme")
+if APP_ENV == "production" or STRICT_STARTUP:
+    if (
+        JWT_SECRET_KEY == _DEFAULT_JWT_SECRET
+        or len(JWT_SECRET_KEY) < 32
+        or JWT_SECRET_KEY.lower().startswith(_JWT_PLACEHOLDERS)
+    ):
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be set to a random value of at least 32 characters "
+            "outside development. Generate one with: openssl rand -hex 32"
+        )
+elif (
+    JWT_SECRET_KEY == _DEFAULT_JWT_SECRET
+    or len(JWT_SECRET_KEY) < 32
+    or JWT_SECRET_KEY.lower().startswith(_JWT_PLACEHOLDERS)
+):
+    logger.warning(
+        "Using a weak or default JWT_SECRET_KEY. Set a strong key before deploying."
+    )
+
+if "*" in ALLOWED_ORIGINS:
+    if APP_ENV == "production":
+        raise RuntimeError("Wildcard CORS origins are not allowed with credentials.")
+    logger.warning("Wildcard CORS origin ignored; set explicit origins in ALLOWED_ORIGINS.")
+    ALLOWED_ORIGINS = [origin for origin in ALLOWED_ORIGINS if origin != "*"]
+    if not ALLOWED_ORIGINS:
+        ALLOWED_ORIGINS = [FRONTEND_URL]
+
 if not OPENAI_API_KEY:
     logger.warning("OPENAI_API_KEY not set. OpenAI features (embeddings/STT) will not work.")
 

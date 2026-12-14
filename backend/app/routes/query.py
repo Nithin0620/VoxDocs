@@ -8,15 +8,22 @@ import uuid
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
-from app.db.models import User
-from app.dependencies.auth import require_current_user
-from app.dependencies.services import get_chat_service, get_rag_service, get_tts_service
+from app.dependencies.auth import get_tenant_scope
+from app.dependencies.services import (
+    get_chat_service,
+    get_rag_service,
+    get_tts_service,
+    get_usage_service,
+)
 from app.models.request_models import QuestionRequest
 from app.models.response_models import AnswerResponse
 from app.services.rag_service import RAGService
 from app.services.voice_service import TextToSpeechService
 from app.services.chat_service import ChatService
+from app.services.usage_service import UsageService
 from app.utils.errors import UpstreamServiceError
+from app.utils.audio import user_audio_dir
+from app.utils.file_loader import count_tokens
 from app import config
 
 logger = logging.getLogger(__name__)
@@ -37,9 +44,10 @@ class SessionQuestionRequest(BaseModel):
 @router.post("/", response_model=AnswerResponse)
 async def ask_question(
     request: QuestionRequest,
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     rag_service: RAGService = Depends(get_rag_service),
     tts_service: TextToSpeechService = Depends(get_tts_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ) -> AnswerResponse:
     """
     Ask a question about the uploaded documents and get an answer.
@@ -68,10 +76,14 @@ async def ask_question(
                 detail="Question cannot be empty"
             )
 
+        await usage_service.enforce(user_id, chat=1)
+
         # Query documents scoped to the current user
-        logger.info("Processing question: %s", request.question)
         answer, sources, confidence = await rag_service.query(
-            request.question, str(current_user.id)
+            request.question, user_id
+        )
+        await usage_service.record_tokens(
+            user_id, count_tokens(request.question) + count_tokens(answer)
         )
 
         if not sources:
@@ -87,7 +99,7 @@ async def ask_question(
         if request.include_audio:
             try:
                 logger.info("Generating audio response")
-                audio_path = config.UPLOADS_DIR / f"answer_{uuid.uuid4().hex}.mp3"
+                audio_path = user_audio_dir(user_id, create=True) / f"answer_{uuid.uuid4().hex}.mp3"
                 audio_path, _ = await tts_service.synthesize_speech(answer, audio_path)
                 audio_url = config.build_audio_url(audio_path.name)
                 logger.info("Generated audio response: %s", audio_url)
@@ -116,10 +128,11 @@ async def ask_question(
 @router.post("/session", response_model=AnswerResponse)
 async def ask_question_with_session(
     request: SessionQuestionRequest,
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     rag_service: RAGService = Depends(get_rag_service),
     tts_service: TextToSpeechService = Depends(get_tts_service),
     chat_service: ChatService = Depends(get_chat_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ) -> AnswerResponse:
     """
     Ask a question with session context.
@@ -155,22 +168,26 @@ async def ask_question_with_session(
                 detail="session_id is required"
             )
 
-        logger.info(f"Processing question for session: {request.session_id}")
+        logger.info("Processing question for session: %s", request.session_id)
 
-        # Verify session exists
+        # Verify session exists and belongs to the current user
         try:
-            session = await chat_service.get_session(request.session_id)
+            session = await chat_service.get_session(request.session_id, user_id)
         except ValueError:
-            logger.warning(f"Session not found: {request.session_id}")
+            logger.warning("Session not found: %s", request.session_id)
             raise HTTPException(
                 status_code=404,
                 detail=f"Session {request.session_id} not found"
             )
 
+        await usage_service.enforce(user_id, chat=1)
+
         # Query documents scoped to the current user
-        logger.info("Processing question: %s", request.question)
         answer, sources, confidence = await rag_service.query(
-            request.question, str(current_user.id)
+            request.question, user_id
+        )
+        await usage_service.record_tokens(
+            user_id, count_tokens(request.question) + count_tokens(answer)
         )
 
         if not sources:
@@ -186,7 +203,7 @@ async def ask_question_with_session(
         if request.include_audio:
             try:
                 logger.info("Generating audio response")
-                audio_path = config.UPLOADS_DIR / f"answer_{uuid.uuid4().hex}.mp3"
+                audio_path = user_audio_dir(user_id, create=True) / f"answer_{uuid.uuid4().hex}.mp3"
                 audio_path, _ = await tts_service.synthesize_speech(answer, audio_path)
                 audio_url = config.build_audio_url(audio_path.name)
                 logger.info("Generated audio response: %s", audio_url)
@@ -199,6 +216,7 @@ async def ask_question_with_session(
             logger.info("Storing message in database")
             await chat_service.add_message(
                 session_id=request.session_id,
+                user_id=user_id,
                 question=request.question,
                 answer=answer,
                 sources=sources,
@@ -207,11 +225,15 @@ async def ask_question_with_session(
             
             # Auto-generate session title if it's the first message
             if session.title == "New Conversation":
-                await chat_service.auto_generate_session_title(request.session_id)
+                await chat_service.auto_generate_session_title(
+                    request.session_id, user_id
+                )
             
-            logger.info(f"Message stored successfully for session: {request.session_id}")
+            logger.info("Message stored successfully for session: %s", request.session_id)
+        except ValueError:
+            raise
         except Exception as e:
-            logger.error(f"Error storing message: {str(e)}")
+            logger.error("Error storing message: %s", e)
             # Don't fail the request if storage fails, just log it
             pass
 

@@ -46,3 +46,32 @@ def safe_stored_filename(filename: str | None, fallback: str = "file") -> str:
     a random token so two uploads can never overwrite each other.
     """
     return f"{uuid.uuid4().hex}_{sanitize_filename(filename, fallback=fallback)}"
+
+
+def looks_like_pdf(content: bytes) -> bool:
+    """Verify the PDF magic bytes (``%PDF-``), ignoring client MIME claims."""
+    return bool(content) and content[:5] == b"%PDF-"
+
+
+_AUDIO_SIGNATURES = (
+    b"ID3",          # MP3 with ID3 tag
+    b"\xff\xfb",     # MP3 frame
+    b"\xff\xf3",
+    b"\xff\xf2",
+    b"RIFF",         # WAV (RIFF....WAVE)
+    b"OggS",         # Ogg
+    b"\x1aE\xdf\xa3",  # Matroska/WebM
+)
+
+
+def looks_like_audio(content: bytes) -> bool:
+    """Best-effort audio sniffing for common STT formats."""
+    if not content:
+        return False
+    if content[:4] == b"RIFF" and content[8:12] != b"WAVE":
+        return False
+    if content[:4] == b"fLaC":
+        return True
+    if len(content) > 12 and content[4:8] == b"ftyp":
+        return True
+    return any(content.startswith(sig) for sig in _AUDIO_SIGNATURES)

@@ -7,9 +7,8 @@ export const WORKSPACE_LINKS = [
   { path: '/dashboard', label: 'Overview', tag: 'HUD' },
   { path: '/upload', label: 'Upload PDF', tag: 'Ingest' },
   { path: '/documents', label: 'Documents', tag: 'Index' },
-  { path: '/ask', label: 'RAG Q&A', tag: 'Groq' },
+  { path: '/ask', label: 'Chat', tag: 'Groq' },
   { path: '/voice', label: 'Voice Studio', tag: 'Audio' },
-  { path: '/sessions', label: 'Sessions', tag: 'Memory' },
 ]
 
 function BrandLogo() {

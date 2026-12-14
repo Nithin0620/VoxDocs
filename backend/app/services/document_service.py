@@ -40,6 +40,11 @@ class DocumentService:
         logger.info("Created pending document %s for user %s", document.id, user_id)
         return document
 
+    async def mark_processing(self, document: Document) -> Document:
+        document.status = "processing"
+        await document.save()
+        return document
+
     async def mark_processed(
         self, document: Document, chunk_count: int, embedding_count: int
     ) -> Document:
@@ -94,6 +99,36 @@ class DocumentService:
             "average_file_size": total_size / len(documents) if documents else 0,
             "average_chunks_per_doc": total_chunks / len(documents) if documents else 0,
         }
+
+    async def reindex_document(
+        self, doc_id: str, user_id: str, rag_service, vector_store: BaseVectorStore
+    ) -> Document:
+        """Re-run extraction/embedding for an existing PDF owned by ``user_id``."""
+        document = await self.get_document(doc_id, user_id)
+        stored = Path(document.file_path)
+        if not stored.exists():
+            await self.mark_failed(document)
+            raise ValueError("Stored PDF is no longer available; please upload it again")
+
+        await self.mark_processing(document)
+        await vector_store.delete_document(user_id, str(document.id))
+
+        try:
+            result = await rag_service.process_document(
+                file_path=stored,
+                filename=document.filename,
+                user_id=user_id,
+                document_id=str(document.id),
+            )
+        except Exception:
+            await self.mark_failed(document)
+            raise
+
+        return await self.mark_processed(
+            document,
+            chunk_count=result["chunks_created"],
+            embedding_count=result["chunks_created"],
+        )
 
     async def delete_document(
         self, doc_id: str, user_id: str, vector_store: BaseVectorStore

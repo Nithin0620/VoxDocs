@@ -4,10 +4,12 @@ Handles chat session lifecycle and history.
 """
 import logging
 from fastapi import APIRouter, HTTPException, Depends
-from app.dependencies.services import get_chat_service
-from app.services.chat_service import ChatService
 from pydantic import BaseModel, Field
 from typing import List, Optional
+
+from app.dependencies.auth import get_tenant_scope
+from app.dependencies.services import get_chat_service
+from app.services.chat_service import ChatService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/session", tags=["session"])
@@ -43,114 +45,68 @@ class MessageResponse(BaseModel):
 @router.post("/new", response_model=SessionResponse)
 async def create_session(
     request: SessionRequest,
-    chat_service: ChatService = Depends(get_chat_service)
+    user_id: str = Depends(get_tenant_scope),
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> SessionResponse:
     """
-    Create a new chat session.
-    
-    Request body:
-    - **title**: Optional session title (auto-generated if not provided)
-    
-    Returns:
-    - **id**: Session ID
-    - **title**: Session title
-    - **created_at**: Creation timestamp
-    - **updated_at**: Last update timestamp
-    
-    Raises:
-    - 500: Database error
+    Create a new chat session for the current user.
     """
     try:
         title = request.title or "New Conversation"
-        
-        logger.info(f"Creating new session: {title}")
-        session = await chat_service.create_session(title)
-        
+        session = await chat_service.create_session(title, user_id)
         return SessionResponse(
             id=str(session.id),
             title=session.title,
             created_at=session.created_at.isoformat(),
-            updated_at=session.updated_at.isoformat()
+            updated_at=session.updated_at.isoformat(),
         )
-        
     except Exception as e:
-        logger.error(f"Error creating session: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error creating session"
-        )
+        logger.error("Error creating session: %s", e)
+        raise HTTPException(status_code=500, detail="Error creating session")
 
 
 @router.get("", response_model=List[SessionResponse])
 async def get_all_sessions(
-    chat_service: ChatService = Depends(get_chat_service)
+    user_id: str = Depends(get_tenant_scope),
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> List[SessionResponse]:
     """
-    Retrieve all chat sessions.
-    Sorted by creation time (newest first).
-    
-    Returns:
-    - List of sessions with metadata
-    
-    Raises:
-    - 500: Database error
+    Retrieve all chat sessions for the current user (newest first).
     """
     try:
-        logger.info("Retrieving all sessions")
-        sessions = await chat_service.get_all_sessions()
-        
+        sessions = await chat_service.get_all_sessions(user_id)
         return [
             SessionResponse(
                 id=str(session.id),
                 title=session.title,
                 created_at=session.created_at.isoformat(),
-                updated_at=session.updated_at.isoformat()
+                updated_at=session.updated_at.isoformat(),
             )
             for session in sessions
         ]
-        
     except Exception as e:
-        logger.error(f"Error retrieving sessions: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error retrieving sessions"
-        )
+        logger.error("Error retrieving sessions: %s", e)
+        raise HTTPException(status_code=500, detail="Error retrieving sessions")
 
 
 @router.get("/{session_id}", response_model=dict)
 async def get_session_history(
     session_id: str,
-    chat_service: ChatService = Depends(get_chat_service)
+    user_id: str = Depends(get_tenant_scope),
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> dict:
     """
-    Get chat history for a specific session.
-    
-    Path parameters:
-    - **session_id**: Session ID
-    
-    Returns:
-    - **session**: Session metadata
-    - **messages**: List of messages in the session
-    
-    Raises:
-    - 404: Session not found
-    - 500: Database error
+    Get chat history for a session owned by the current user.
     """
     try:
-        logger.info(f"Retrieving history for session: {session_id}")
-        
-        # Get session
-        session = await chat_service.get_session(session_id)
-        
-        # Get messages
-        messages = await chat_service.get_session_messages(session_id)
-        
+        session = await chat_service.get_session(session_id, user_id)
+        messages = await chat_service.get_session_messages(session_id, user_id)
         return {
             "session": SessionResponse(
                 id=str(session.id),
                 title=session.title,
                 created_at=session.created_at.isoformat(),
-                updated_at=session.updated_at.isoformat()
+                updated_at=session.updated_at.isoformat(),
             ),
             "messages": [
                 MessageResponse(
@@ -159,67 +115,34 @@ async def get_session_history(
                     answer=msg.answer,
                     sources=msg.sources,
                     confidence=msg.confidence,
-                    created_at=msg.created_at.isoformat()
+                    created_at=msg.created_at.isoformat(),
                 )
                 for msg in messages
-            ]
+            ],
         }
-        
     except ValueError as e:
-        logger.warning(f"Session not found: {session_id}")
-        raise HTTPException(
-            status_code=404,
-            detail=str(e)
-        )
+        logger.warning("Session not found: %s", session_id)
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        logger.error(f"Error retrieving session history: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error retrieving session history"
-        )
+        logger.error("Error retrieving session history: %s", e)
+        raise HTTPException(status_code=500, detail="Error retrieving session history")
 
 
 @router.delete("/{session_id}")
 async def delete_session(
     session_id: str,
-    chat_service: ChatService = Depends(get_chat_service)
+    user_id: str = Depends(get_tenant_scope),
+    chat_service: ChatService = Depends(get_chat_service),
 ) -> dict:
     """
-    Delete a session and all its messages.
-    
-    Path parameters:
-    - **session_id**: Session ID to delete
-    
-    Returns:
-    - **success**: Confirmation message
-    
-    Raises:
-    - 404: Session not found
-    - 500: Database error
+    Delete a session and all its messages (owned by the current user).
     """
     try:
-        logger.info(f"Deleting session: {session_id}")
-        
-        # Verify session exists first
-        await chat_service.get_session(session_id)
-        
-        # Delete session
-        await chat_service.delete_session(session_id)
-        
-        return {
-            "success": True,
-            "message": f"Session {session_id} and all messages deleted"
-        }
-        
+        await chat_service.delete_session(session_id, user_id)
+        return {"success": True, "message": f"Session {session_id} and all messages deleted"}
     except ValueError as e:
-        logger.warning(f"Session not found: {session_id}")
-        raise HTTPException(
-            status_code=404,
-            detail=str(e)
-        )
+        logger.warning("Session not found: %s", session_id)
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        logger.error(f"Error deleting session: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail="Error deleting session"
-        )
+        logger.error("Error deleting session: %s", e)
+        raise HTTPException(status_code=500, detail="Error deleting session")

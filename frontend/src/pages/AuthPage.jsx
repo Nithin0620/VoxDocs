@@ -284,6 +284,9 @@ export default function AuthPage({ mode = 'login' }) {
               <GoogleIcon className="h-5 w-5 transition-transform duration-200 group-hover:scale-105" />
               Continue with Google
             </button>
+            <p className="mt-2 text-center text-[11px] font-semibold text-[#0D1F1A]/45">
+              Google accounts are linked by verified email address.
+            </p>
 
             <div className="my-6 flex items-center gap-4 text-[11px] font-bold uppercase tracking-[0.22em] text-[#0D1F1A]/40">
               <span className="h-px flex-1 bg-[#0D1F1A]/10" />
@@ -335,6 +338,12 @@ export default function AuthPage({ mode = 'login' }) {
                   </button>
                 }
               />
+
+              {isSignup && !errors.password ? (
+                <p className="-mt-2 text-[11px] font-semibold text-[#0D1F1A]/50">
+                  Use 8–128 characters. Avoid reuse from other sites.
+                </p>
+              ) : null}
 
               {isSignup ? (
                 <AuthField

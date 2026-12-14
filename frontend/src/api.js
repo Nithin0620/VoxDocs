@@ -12,6 +12,24 @@ const api = axios.create({
     }
 })
 
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(handler) {
+    unauthorizedHandler = handler
+}
+
+api.interceptors.response.use(
+    response => response,
+    error => {
+        const status = error.response?.status
+        const url = error.config?.url || ''
+        if (status === 401 && unauthorizedHandler && !url.startsWith('/auth/')) {
+            unauthorizedHandler()
+        }
+        return Promise.reject(error)
+    }
+)
+
 // Helper to extract error message from axios errors
 function getErrorMessage(error) {
     if (error.response && error.response.data) {
@@ -61,13 +79,19 @@ export async function signOut() {
 }
 
 // Uploads a PDF file using multipart/form-data
-export async function uploadDocument(file) {
+export async function uploadDocument(file, { onProgress } = {}) {
     try {
         const formData = new FormData()
         formData.append('file', file)
 
         const resp = await api.post('/upload/', formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: event => {
+                if (!onProgress) return
+                const total = event.total || file.size
+                const percent = total ? Math.round((event.loaded * 100) / total) : 0
+                onProgress(Math.min(100, Math.max(0, percent)))
+            }
         })
         return resp.data
     } catch (err) {
@@ -108,6 +132,33 @@ export async function getDocumentStats() {
     try {
         const resp = await api.get('/documents/stats/overview')
         return resp.data
+    } catch (err) {
+        throw new Error(getErrorMessage(err))
+    }
+}
+
+export async function deleteDocument(documentId) {
+    try {
+        const resp = await api.delete(`/documents/${documentId}`)
+        return resp.data
+    } catch (err) {
+        throw new Error(getErrorMessage(err))
+    }
+}
+
+export async function reindexDocument(documentId) {
+    try {
+        const resp = await api.post(`/documents/${documentId}/reindex`)
+        return resp.data
+    } catch (err) {
+        throw new Error(getErrorMessage(err))
+    }
+}
+
+export async function downloadDocumentFile(documentId) {
+    try {
+        const resp = await api.get(`/documents/${documentId}/file`, { responseType: 'blob' })
+        return URL.createObjectURL(resp.data)
     } catch (err) {
         throw new Error(getErrorMessage(err))
     }

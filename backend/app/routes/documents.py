@@ -1,14 +1,20 @@
 """Document management routes scoped to the authenticated user."""
 import logging
+from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.db.models import User
-from app.dependencies.auth import require_current_user
-from app.dependencies.services import get_document_service, get_vector_store
+from app.dependencies.auth import get_tenant_scope
+from app.dependencies.services import (
+    get_document_service,
+    get_rag_service,
+    get_vector_store,
+)
 from app.services.document_service import DocumentService
+from app.services.rag_service import RAGService
 from app.utils.errors import UpstreamServiceError
 from app.utils.vector_store import BaseVectorStore
 
@@ -55,12 +61,12 @@ def _serialize(document) -> DocumentResponse:
 
 @router.get("", response_model=List[DocumentResponse])
 async def get_all_documents(
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     document_service: DocumentService = Depends(get_document_service),
 ) -> List[DocumentResponse]:
     """Retrieve all documents owned by the current user (newest first)."""
     try:
-        documents = await document_service.get_all_documents(str(current_user.id))
+        documents = await document_service.get_all_documents(user_id)
         return [_serialize(document) for document in documents]
     except Exception as exc:
         logger.error("Error retrieving documents: %s", exc)
@@ -70,12 +76,12 @@ async def get_all_documents(
 @router.get("/{doc_id}", response_model=DocumentResponse)
 async def get_document(
     doc_id: str,
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     document_service: DocumentService = Depends(get_document_service),
 ) -> DocumentResponse:
     """Get one document owned by the current user."""
     try:
-        document = await document_service.get_document(doc_id, str(current_user.id))
+        document = await document_service.get_document(doc_id, user_id)
         return _serialize(document)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -84,16 +90,58 @@ async def get_document(
         raise HTTPException(status_code=500, detail="Error retrieving document") from exc
 
 
+@router.get("/{doc_id}/file")
+async def get_document_file(
+    doc_id: str,
+    user_id: str = Depends(get_tenant_scope),
+    document_service: DocumentService = Depends(get_document_service),
+) -> FileResponse:
+    """Stream a PDF owned by the current user for in-browser preview."""
+    try:
+        document = await document_service.get_document(doc_id, user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    path = Path(document.file_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Stored PDF is not available")
+
+    return FileResponse(path, media_type="application/pdf", filename=document.filename)
+
+
+@router.post("/{doc_id}/reindex", response_model=DocumentResponse)
+async def reindex_document(
+    doc_id: str,
+    user_id: str = Depends(get_tenant_scope),
+    document_service: DocumentService = Depends(get_document_service),
+    rag_service: RAGService = Depends(get_rag_service),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> DocumentResponse:
+    """Re-run extraction and embedding for an existing document."""
+    try:
+        document = await document_service.reindex_document(
+            doc_id, user_id, rag_service, vector_store
+        )
+        return _serialize(document)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except UpstreamServiceError:
+        raise
+    except Exception as exc:
+        logger.error("Error re-indexing document: %s", exc)
+        raise HTTPException(status_code=500, detail="Error re-indexing document") from exc
+
+
 @router.delete("/{doc_id}")
 async def delete_document(
     doc_id: str,
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     document_service: DocumentService = Depends(get_document_service),
     vector_store: BaseVectorStore = Depends(get_vector_store),
 ) -> dict:
     """Delete a document, its vectors, and its stored file."""
     try:
-        await document_service.delete_document(doc_id, str(current_user.id), vector_store)
+        await document_service.delete_document(doc_id, user_id, vector_store)
         return {"success": True, "message": f"Document {doc_id} deleted"}
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -106,12 +154,12 @@ async def delete_document(
 
 @router.get("/stats/overview", response_model=DocumentStatistics)
 async def get_document_statistics(
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     document_service: DocumentService = Depends(get_document_service),
 ) -> DocumentStatistics:
     """Get document statistics for the current user."""
     try:
-        stats = await document_service.get_document_stats(str(current_user.id))
+        stats = await document_service.get_document_stats(user_id)
         return DocumentStatistics(**stats)
     except Exception as exc:
         logger.error("Error retrieving statistics: %s", exc)

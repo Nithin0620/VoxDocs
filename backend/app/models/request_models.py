@@ -23,6 +23,11 @@ class QuestionRequest(BaseModel):
 class TextToSpeechRequest(BaseModel):
     """Request model for text-to-speech conversion."""
     text: str = Field(..., min_length=1, max_length=2000, description="Text to convert to speech")
+    language: Optional[str] = Field(
+        default=None,
+        max_length=10,
+        description="Optional ISO-639 language hint for the TTS voice",
+    )
 
     class Config:
         json_schema_extra = {

@@ -8,14 +8,22 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app import config
-from app.db.models import User
-from app.dependencies.auth import require_current_user
-from app.dependencies.services import get_document_service, get_rag_service
+from app.dependencies.auth import get_tenant_scope
+from app.dependencies.services import (
+    get_document_service,
+    get_rag_service,
+    get_usage_service,
+)
 from app.models.response_models import UploadResponse
 from app.services.document_service import DocumentService
 from app.services.rag_service import RAGService
+from app.services.usage_service import UsageService
 from app.utils.errors import UpstreamServiceError
-from app.utils.files import safe_stored_filename, sanitize_filename
+from app.utils.files import (
+    looks_like_pdf,
+    safe_stored_filename,
+    sanitize_filename,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/upload", tags=["upload"])
@@ -24,9 +32,10 @@ router = APIRouter(prefix="/upload", tags=["upload"])
 @router.post("/", response_model=UploadResponse)
 async def upload_document(
     file: UploadFile = File(...),
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     rag_service: RAGService = Depends(get_rag_service),
     document_service: DocumentService = Depends(get_document_service),
+    usage_service: UsageService = Depends(get_usage_service),
 ) -> UploadResponse:
     """
     Upload and process a PDF document for the current user.
@@ -37,7 +46,9 @@ async def upload_document(
     - 502/503: Upstream AI/vector service failure
     """
     try:
-        if (file.content_type or "").split(";")[0] != "application/pdf":
+        declared_type = (file.content_type or "").split(";")[0].strip().lower()
+        allowed_declared = {"application/pdf", "application/octet-stream", ""}
+        if declared_type not in allowed_declared:
             logger.warning("Invalid file type: %s", file.content_type)
             raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
@@ -50,8 +61,14 @@ async def upload_document(
             )
         if len(content) == 0:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if not looks_like_pdf(content):
+            raise HTTPException(
+                status_code=400, detail="File content is not a valid PDF"
+            )
 
-        user_id = str(current_user.id)
+        await usage_service.enforce(user_id, uploads=1)
+        await usage_service.enforce_storage(user_id, len(content))
+
         display_name = sanitize_filename(file.filename, fallback="document.pdf")
         stored_name = safe_stored_filename(file.filename, fallback="document.pdf")
         file_path = config.UPLOADS_DIR / stored_name
@@ -110,13 +127,12 @@ async def upload_document(
 
 @router.get("/status")
 async def upload_status(
-    current_user: User = Depends(require_current_user),
+    user_id: str = Depends(get_tenant_scope),
     rag_service: RAGService = Depends(get_rag_service),
     document_service: DocumentService = Depends(get_document_service),
 ) -> dict:
     """Get document and vector-store statistics for the current user."""
     try:
-        user_id = str(current_user.id)
         rag_stats = await rag_service.get_statistics(user_id)
         doc_stats = await document_service.get_document_stats(user_id)
         return {

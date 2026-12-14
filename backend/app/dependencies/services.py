@@ -12,6 +12,7 @@ from app import config
 from app.services.chat_service import ChatService
 from app.services.document_service import DocumentService
 from app.services.rag_service import RAGService
+from app.services.usage_service import UsageService
 from app.services.voice_service import SpeechToTextService, TextToSpeechService
 from app.utils.embeddings import EmbeddingGenerator
 from app.utils.vector_store import BaseVectorStore, build_vector_store
@@ -103,11 +104,16 @@ def get_vector_store(rag_service: RAGService = Depends(get_rag_service)) -> Base
 
 
 def get_document_service() -> DocumentService:
+    """Stateless per-request document service (cheap to construct)."""
     return DocumentService()
 
 
 def get_chat_service(rag_service: RAGService = Depends(get_rag_service)) -> ChatService:
     return ChatService(rag_service)
+
+
+def get_usage_service() -> UsageService:
+    return UsageService()
 
 
 def get_tts_service() -> TextToSpeechService:

@@ -2,14 +2,14 @@ import React from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { WORKSPACE_LINKS } from './Sidebar'
+import ThemeToggle from './ThemeToggle'
 
 const ROUTE_TITLES = {
   '/dashboard': { title: 'Workspace Overview', subtitle: 'System telemetry & quick launch' },
   '/upload': { title: 'Upload & Chunking', subtitle: 'Ingest PDFs into semantic vectors' },
   '/documents': { title: 'Document Library', subtitle: 'Inspect indexed chunks & embeddings' },
-  '/ask': { title: 'RAG Q&A Studio', subtitle: 'Grounded answers with source citations' },
+  '/ask': { title: 'Chat', subtitle: 'Grounded answers with source citations' },
   '/voice': { title: 'Voice Studio', subtitle: 'Whisper STT & ElevenLabs TTS' },
-  '/sessions': { title: 'Chat Sessions', subtitle: 'Persistent conversation memory' },
 }
 
 export default function Navbar() {
@@ -42,6 +42,7 @@ export default function Navbar() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          <ThemeToggle />
           <Link
             to="/"
             className="hidden rounded-full border border-[#0D1F1A]/12 bg-white/80 px-3.5 py-2 text-xs font-semibold text-[#0D1F1A]/75 transition-colors hover:border-[#0F9D7A] hover:text-[#0F9D7A] sm:inline-flex"

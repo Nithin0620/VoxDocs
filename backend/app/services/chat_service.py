@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class ChatService:
     """
     Manages chat sessions and messages.
-    Bridges RAG service with database persistence.
+    All reads/writes are scoped to a user to enforce tenant isolation.
     """
 
     def __init__(self, rag_service: RAGService):
@@ -27,101 +27,80 @@ class ChatService:
         """
         self.rag_service = rag_service
 
-    async def create_session(self, title: str) -> Session:
+    async def create_session(self, title: str, user_id: str) -> Session:
         """
-        Create a new chat session.
-        
-        Args:
-            title: Session title
-            
-        Returns:
-            Created Session document
+        Create a new chat session owned by ``user_id``.
         """
         try:
-            logger.info(f"Creating new session: {title}")
+            logger.info("Creating new session for user %s", user_id)
             
             session = Session(
+                user_id=user_id,
                 title=title,
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow()
             )
             
             await session.save()
-            logger.info(f"Session created: {session.id}")
+            logger.info("Session created: %s", session.id)
             
             return session
             
         except Exception as e:
-            logger.error(f"Error creating session: {str(e)}")
+            logger.error("Error creating session: %s", e)
             raise
 
-    async def get_all_sessions(self) -> List[Session]:
+    async def get_all_sessions(self, user_id: str) -> List[Session]:
         """
-        Retrieve all chat sessions.
-        
-        Returns:
-            List of Session documents, sorted by creation time (newest first)
+        Retrieve all chat sessions owned by ``user_id`` (newest first).
         """
         try:
-            sessions = await Session.find_all().sort(
+            sessions = await Session.find(Session.user_id == user_id).sort(
                 [("created_at", -1)]
             ).to_list()
             
-            logger.info(f"Retrieved {len(sessions)} sessions")
+            logger.info("Retrieved %s sessions for user %s", len(sessions), user_id)
             return sessions
             
         except Exception as e:
-            logger.error(f"Error retrieving sessions: {str(e)}")
+            logger.error("Error retrieving sessions: %s", e)
             raise
 
-    async def get_session(self, session_id: str) -> Session:
+    async def get_session(self, session_id: str, user_id: str) -> Session:
         """
-        Retrieve a specific session by ID.
-        
-        Args:
-            session_id: Session ID (as string or ObjectId)
-            
-        Returns:
-            Session document
-            
-        Raises:
-            ValueError: If session not found
+        Retrieve a session by ID only if it belongs to ``user_id``.
         """
         try:
-            # Convert string to ObjectId if needed
-            obj_id = ObjectId(session_id) if isinstance(session_id, str) else session_id
-            
-            session = await Session.get(obj_id)
+            try:
+                obj_id = ObjectId(session_id) if isinstance(session_id, str) else session_id
+            except Exception as exc:
+                raise ValueError(f"Session {session_id} not found") from exc
+
+            session = await Session.find_one(Session.id == obj_id, Session.user_id == user_id)
             
             if not session:
                 raise ValueError(f"Session {session_id} not found")
             
-            logger.info(f"Retrieved session: {session_id}")
+            logger.info("Retrieved session: %s", session_id)
             return session
             
+        except ValueError:
+            raise
         except Exception as e:
-            logger.error(f"Error retrieving session: {str(e)}")
+            logger.error("Error retrieving session: %s", e)
             raise
 
-    async def get_session_messages(self, session_id: str, limit: int = None) -> List[Message]:
+    async def get_session_messages(self, session_id: str, user_id: str, limit: int = None) -> List[Message]:
         """
-        Retrieve all messages in a session.
-        
-        Args:
-            session_id: Session ID
-            limit: Maximum number of messages to retrieve
-            
-        Returns:
-            List of Message documents, sorted by creation time
+        Retrieve messages in a session owned by ``user_id``.
         """
         try:
-            logger.info(f"Retrieving messages for session: {session_id}")
+            logger.info("Retrieving messages for session: %s", session_id)
             
-            # Validate session exists
-            await self.get_session(session_id)
+            # Validate session exists and is owned by the user
+            await self.get_session(session_id, user_id)
             
-            # Query messages
-            query = Message.find(Message.session_id == str(session_id))
+            query = Message.find(Message.session_id == str(session_id), Message.user_id == user_id)
             
             if limit:
                 query = query.limit(limit)
@@ -130,41 +109,34 @@ class ChatService:
                 [("created_at", 1)]  # Ascending order
             ).to_list()
             
-            logger.info(f"Retrieved {len(messages)} messages for session {session_id}")
+            logger.info("Retrieved %s messages for session %s", len(messages), session_id)
             return messages
             
+        except ValueError:
+            raise
         except Exception as e:
-            logger.error(f"Error retrieving messages: {str(e)}")
+            logger.error("Error retrieving messages: %s", e)
             raise
 
     async def add_message(
         self,
         session_id: str,
+        user_id: str,
         question: str,
         answer: str,
         sources: List[str],
         confidence: float
     ) -> Message:
         """
-        Add a Q&A message to a session.
-        
-        Args:
-            session_id: Session ID
-            question: User's question
-            answer: LLM generated answer
-            sources: Retrieved document sources
-            confidence: Confidence score (0-1)
-            
-        Returns:
-            Created Message document
+        Add a Q&A message to a session owned by ``user_id``.
         """
         try:
-            # Validate session exists
-            await self.get_session(session_id)
+            session = await self.get_session(session_id, user_id)
             
-            logger.info(f"Adding message to session: {session_id}")
+            logger.info("Adding message to session: %s", session_id)
             
             message = Message(
+                user_id=user_id,
                 session_id=str(session_id),
                 question=question,
                 answer=answer,
@@ -175,63 +147,47 @@ class ChatService:
             
             await message.save()
             
-            # Update session's updated_at timestamp
-            session = await Session.get(ObjectId(session_id))
-            if session:
-                session.updated_at = datetime.utcnow()
-                await session.save()
+            session.updated_at = datetime.utcnow()
+            await session.save()
             
-            logger.info(f"Message added: {message.id}")
+            logger.info("Message added: %s", message.id)
             return message
             
+        except ValueError:
+            raise
         except Exception as e:
-            logger.error(f"Error adding message: {str(e)}")
+            logger.error("Error adding message: %s", e)
             raise
 
-    async def delete_session(self, session_id: str) -> bool:
+    async def delete_session(self, session_id: str, user_id: str) -> bool:
         """
-        Delete a session and all its messages.
-        
-        Args:
-            session_id: Session ID
-            
-        Returns:
-            True if deleted, False otherwise
+        Delete a session and all its messages (owned by ``user_id``).
         """
         try:
-            logger.info(f"Deleting session: {session_id}")
+            logger.info("Deleting session: %s", session_id)
             
-            obj_id = ObjectId(session_id) if isinstance(session_id, str) else session_id
+            session = await self.get_session(session_id, user_id)
             
-            # Delete all messages in session
-            await Message.find(Message.session_id == str(session_id)).delete_many()
+            await Message.find(
+                Message.session_id == str(session.id), Message.user_id == user_id
+            ).delete_many()
+            await session.delete()
             
-            # Delete session
-            session = await Session.get(obj_id)
-            if session:
-                await session.delete()
-            
-            logger.info(f"Session deleted: {session_id}")
+            logger.info("Session deleted: %s", session_id)
             return True
             
+        except ValueError:
+            raise
         except Exception as e:
-            logger.error(f"Error deleting session: {str(e)}")
+            logger.error("Error deleting session: %s", e)
             raise
 
-    async def get_context_for_rag(self, session_id: str, limit: int = 5) -> str:
+    async def get_context_for_rag(self, session_id: str, user_id: str, limit: int = 5) -> str:
         """
-        Get recent conversation context for RAG.
-        Used to provide conversation history to the LLM.
-        
-        Args:
-            session_id: Session ID
-            limit: Number of previous messages to include
-            
-        Returns:
-            Formatted context string
+        Get recent conversation context for RAG (user-scoped).
         """
         try:
-            messages = await self.get_session_messages(session_id, limit=limit)
+            messages = await self.get_session_messages(session_id, user_id, limit=limit)
             
             if not messages:
                 return ""
@@ -243,18 +199,15 @@ class ChatService:
             return context
             
         except Exception as e:
-            logger.error(f"Error getting RAG context: {str(e)}")
+            logger.error("Error getting RAG context: %s", e)
             return ""
 
-    async def auto_generate_session_title(self, session_id: str) -> None:
+    async def auto_generate_session_title(self, session_id: str, user_id: str) -> None:
         """
-        Auto-generate session title from first message.
-        
-        Args:
-            session_id: Session ID
+        Auto-generate session title from the first message (user-scoped).
         """
         try:
-            messages = await self.get_session_messages(session_id, limit=1)
+            messages = await self.get_session_messages(session_id, user_id, limit=1)
             
             if not messages:
                 return
@@ -266,11 +219,11 @@ class ChatService:
             if len(first_message) > 50:
                 title += "..."
             
-            session = await Session.get(ObjectId(session_id))
+            session = await self.get_session(session_id, user_id)
             session.title = title
             await session.save()
             
-            logger.info(f"Auto-generated title for session {session_id}: {title}")
+            logger.info("Auto-generated title for session %s", session_id)
             
         except Exception as e:
-            logger.error(f"Error auto-generating title: {str(e)}")
+            logger.error("Error auto-generating title: %s", e)

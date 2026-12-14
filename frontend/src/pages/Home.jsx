@@ -68,9 +68,9 @@ export default function Home() {
     {
       to: '/ask',
       tag: '02 · Synthesis',
-      title: 'Ask Documents',
-      desc: 'Run grounded RAG Q&A with Groq LLM, confidence scores, and page citations.',
-      cta: 'Open Q&A Studio',
+      title: 'Chat',
+      desc: 'Ask grounded questions with Groq, confidence scores, source citations, and saved threads.',
+      cta: 'Open Chat',
     },
     {
       to: '/voice',
@@ -80,11 +80,11 @@ export default function Home() {
       cta: 'Launch Voice',
     },
     {
-      to: '/sessions',
-      tag: '04 · Memory',
-      title: 'Chat Sessions',
-      desc: 'Create, resume, and inspect persistent multi-turn document conversations.',
-      cta: 'View Sessions',
+      to: '/documents',
+      tag: '04 · Library',
+      title: 'Document Library',
+      desc: 'Search, inspect, preview, re-index, or remove the PDFs in your workspace.',
+      cta: 'Open Library',
     },
   ]
 
@@ -179,6 +179,32 @@ export default function Home() {
           </div>
         </div>
       </motion.section>
+
+      {docsCount === 0 && (
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex flex-col items-start justify-between gap-4 rounded-[1.75rem] border border-[#0F9D7A]/30 bg-[#0F9D7A]/[0.07] p-5 sm:flex-row sm:items-center sm:p-6"
+        >
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#0F9D7A]">
+              Start here
+            </div>
+            <div className="mt-1 text-base font-bold text-[#0D1F1A]">
+              Upload your first PDF to unlock grounded answers.
+            </div>
+            <p className="mt-1 text-sm text-[#0D1F1A]/65">
+              Chat, citations, and voice playback all run against your private document library.
+            </p>
+          </div>
+          <Link
+            to="/upload"
+            className="shrink-0 rounded-full bg-[#0D1F1A] px-6 py-2.5 text-xs font-bold text-white transition hover:bg-[#0F9D7A]"
+          >
+            Upload a PDF →
+          </Link>
+        </motion.section>
+      )}
 
       {/* Quick-Launch Glass Cards */}
       <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">

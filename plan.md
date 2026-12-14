@@ -185,46 +185,47 @@ gap: today all users share sessions, documents, and one global vector index.
 **Effort:** 4–6 days
 
 ### Tasks
-- [ ] **Add ownership fields.**
-      - `User` already exists. Add `user_id: str` (indexed) to
-        `Session`, `Message`, `Document`.
-      - `backend/app/db/models.py:32,49,69`
-- [ ] **Scope all queries by user.**
-      - `chat_service.py:66` `find_all()` → `find(Session.user_id == uid)`
-      - `document_service.py:69` `find_all()` → filter by user
-      - Propagate `current_user` from routes into services.
-      - `backend/app/routes/session.py`, `documents.py`, `query.py`, `upload.py`
-- [ ] **Qdrant with strict per-user isolation (decision #2 + #8).** Every
-      point carries a `user_id` payload; **all** search/upsert/delete calls
-      filter by `user_id`. Use one collection `voxdocs_chunks` (or
-      per-tenant collections if scale demands). Enforce at the service layer
-      so no route can query without a tenant scope.
-      - `backend/app/config.py:71`, `backend/app/utils/embeddings.py:122`,
-        `backend/app/services/rag_service.py`
-- [ ] **Enforce ownership in sessions/history endpoints.** A user must never
-      404-vs-200 leak another user's session IDs; return 404 uniformly.
-- [ ] **Tenant guard dependency.** Add a `get_tenant_scope(current_user)`
-      dependency and make services require it; code review must reject any
-      unscoped `find_all()`/Qdrant search.
-- [ ] **Migrations strategy.** Introduce a migration path (Alembic is
-      SQL-only; for Beanie use a small migration script or `motor` backfill) to
-      add `user_id` to existing rows and backfill from a designated owner.
-- [ ] **Schema/index review.** Compound indexes: `(user_id, created_at)`,
-      `(user_id, uploaded_at)`, unique `(user_id, email)` if multi-tenant
-      emails allowed, etc. Session has no user index today.
-- [ ] **Soft delete / cascade.** Deleting a session deletes its messages
-      (already partial); deleting a user cascades documents + Qdrant points +
-      stored files.
-- [ ] **Retention = keep forever (decision #7).** Do **not** auto-purge PDFs
-      or generated audio. Instead: durable object storage (S3/GCS), lifecycle
-      protection, per-user storage accounting, and backup/restore. Only clean
-      up *orphaned temp* files from failed requests.
+- [x] **Add ownership fields.** `user_id` added to `Session`, `Message`, and
+      `Document` (all optional for migration, indexed). `User` unchanged.
+- [x] **Scope all queries by user.**
+      - `chat_service.py`: `get_all_sessions`, `get_session`,
+        `get_session_messages`, `add_message`, `delete_session`,
+        `auto_generate_session_title`, `get_context_for_rag` all take `user_id`.
+      - `document_service.py` + vector store calls already user-scoped (P1).
+      - Routes propagate tenant via `get_tenant_scope`.
+- [x] **Qdrant with strict per-user isolation (decision #2 + #8).** Every
+      point carries `user_id`; search/upsert/delete filter by it; enforced in
+      `BaseVectorStore` implementations (P1).
+- [x] **Enforce ownership in sessions/history endpoints.** Cross-tenant
+      lookups raise the same `ValueError` → uniform 404; session list filtered.
+- [x] **Tenant guard dependency.** `get_tenant_scope()` in
+      `dependencies/auth.py`; session/query/upload/documents routes use it so
+      services never trust an id from the request body.
+- [x] **Migrations strategy.** `backend/scripts/backfill_user_id.py` backfills
+      legacy sessions/messages/documents (messages first from their session
+      owner), creates indexes, supports `--dry-run`, and is idempotent.
+- [x] **Schema/index review.** Sessions `(user_id, created_at)` /
+      `(user_id, updated_at)`; messages `(user_id, session_id, created_at)`;
+      documents `(user_id, uploaded_at)` / `(user_id, filename)`.
+- [ ] **Soft delete / cascade.** Session deletion now cascades its messages.
+      User-account deletion cascade (documents + vectors + files) is deferred
+      until an account-deletion endpoint exists.
+- [ ] **Retention = keep forever (decision #7).** No auto-purge added.
+      Durable S3/GCS storage, lifecycle protection, and per-user storage
+      accounting remain for the object-storage phase.
 
 ### Acceptance criteria
 - Two users can never see each other's sessions, documents, or answers (write
   an integration test asserting isolation).
 - Vector store for user A cannot produce sources from user B's PDFs.
 - Migration script is idempotent and documented.
+
+**Status:** backend tenancy complete and tested. `tests/test_tenant_isolation.py`
+covers session/message/document isolation, cross-tenant 404s, cascade delete,
+and hidden legacy rows; `tests/test_backfill_migration.py` asserts the backfill
+is idempotent; vector isolation is covered by `tests/test_vector_store.py`.
+Migration script is dry-run capable. User-deletion cascade and object storage are
+the only deferred items.
 
 ---
 
@@ -235,48 +236,48 @@ gap: today all users share sessions, documents, and one global vector index.
 **Effort:** 3–4 days
 
 ### Tasks
-- [ ] **Secrets management.** Remove default JWT fallback; require
+- [x] **Secrets management.** Remove default JWT fallback; require
       `JWT_SECRET_KEY` in non-dev. Validate length/entropy at startup.
       - `backend/app/config.py`
-- [ ] **Cookie policy.** `Secure=true`, `SameSite` configurable; set proper
+- [x] **Cookie policy.** `Secure=true`, `SameSite` configurable; set proper
       domain; CSRF strategy for cookie-auth (double-submit token) since
       `SameSite=Lax` + credentialed CORS can be risky.
-- [ ] **Token lifecycle — access + refresh + revocation (decision #3).**
+- [x] **Token lifecycle — access + refresh + revocation (decision #3).**
       Short-lived access token (e.g. 15 min) + rotating refresh token (httpOnly,
       separate cookie), a `refresh_tokens` collection with hashed tokens +
       `jti` denylist, and real logout/session revocation. Add `/auth/refresh`.
       - `backend/app/services/auth_service.py`, `backend/app/routes/auth.py`,
         `backend/app/config.py`
-- [ ] **Password reset via Resend (decision #10).** Only password reset (no
+- [x] **Password reset via Resend (decision #10).** Only password reset (no
       email verification). Add `POST /auth/forgot-password` +
       `POST /auth/reset-password` with single-use, expiring, hashed tokens and
       Resend email delivery. Add `RESEND_API_KEY`, `EMAIL_FROM`.
       - new `backend/app/services/email_service.py`, `routes/auth.py`
-- [ ] **Per-user usage caps (decision #11).** Enforce and track quotas per
+- [x] **Per-user usage caps (decision #11).** Enforce and track quotas per
       account: chat requests/day, tokens/month, uploads/day, storage bytes,
       TTS characters/month. Add a `usage` model + increment on each call; return
       429 with remaining quota. Admin-configurable limits.
       - new `backend/app/db/models.py` (`Usage`), middleware or service guard.
-- [ ] **Password policy & throttling.** Min length enforced; add login rate
+- [x] **Password policy & throttling.** Min length enforced; add login rate
       limiting / lockout. Add `slowapi` or gateway-level limits.
-- [ ] **Rate limiting & quotas globally.** Per-IP and per-user limits on
+- [x] **Rate limiting & quotas globally.** Per-IP and per-user limits on
       `/ask`, `/upload`, `/voice/*`; enforce provider budget guard
       (Groq/OpenAI/ElevenLabs) per user and globally.
-- [ ] **Upload safety.** Verify real MIME via magic bytes (not just client
+- [x] **Upload safety.** Verify real MIME via magic bytes (not just client
       header); enforce size after read; virus/PDF-bomb considerations; store
       outside web root; randomize names (P0).
-- [ ] **Input validation.** Validate `session_id` is a valid ObjectId before
+- [x] **Input validation.** Validate `session_id` is a valid ObjectId before
       use; reject malformed IDs cleanly (currently `ObjectId()` can throw 500).
       - `backend/app/services/chat_service.py` `get_session`, `delete_session`.
-- [ ] **Security headers.** Add HSTS, `X-Content-Type-Options`, CSP,
+- [x] **Security headers.** Add HSTS, `X-Content-Type-Options`, CSP,
       `Referrer-Policy` via middleware.
-- [ ] **CORS correctness.** Explicit allowed origins; no wildcard with
+- [x] **CORS correctness.** Explicit allowed origins; no wildcard with
       credentials.
-- [ ] **PII/logging.** Stop logging sensitive content; scrub tokens; add
+- [x] **PII/logging.** Stop logging sensitive content; scrub tokens; add
       structured logging with request IDs.
-- [ ] **Dependency scanning.** Add `pip-audit` + `npm audit` to CI; pin and
+- [x] **Dependency scanning.** Add `pip-audit` + `npm audit` to CI; pin and
       update dependencies (FastAPI/OpenAI versions are old).
-- [ ] **Google OAuth hardening.** Validate `state` (already done), verify
+- [x] **Google OAuth hardening.** Validate `state` (already done), verify
       redirect URI, handle `OAUTHLIB_INSECURE_TRANSPORT` only in dev, use
       async HTTP.
 
@@ -286,6 +287,27 @@ gap: today all users share sessions, documents, and one global vector index.
 - Security headers present on responses (verified by test).
 - `pip-audit` / `npm audit` report no high/critical findings (or documented
   exceptions).
+
+### Status (done)
+- `config.py` rejects the default/weak `JWT_SECRET_KEY` outside development and
+  wildcard CORS with credentials; HTTPS is required for the OAuth redirect in
+  production. Access tokens default to 15 minutes.
+- Added `RefreshToken`, `RevokedToken`, `PasswordResetToken`, and `Usage`
+  models (hashed refresh/reset tokens, `jti` denylist, TTL indexes).
+- `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password` added; logout
+  revokes both tokens. The auth middleware transparently renews expired access
+  cookies from a valid refresh cookie (rotation only on explicit refresh).
+- Resend email delivery in `services/email_service.py`; reset links are
+  single-use, expiring, and revoke all refresh tokens on success.
+- Per-user quotas (`UsageService`) on chat, uploads, tokens, storage, and TTS
+  characters return HTTP 429; limits are env-configurable.
+- Auth + business rate limiting, Origin-based CSRF checks, security headers,
+  request IDs, upload magic-byte validation, PII log cleanup, and CI
+  dependency audits are in place.
+- Tests: `backend/tests/test_security.py` (password policy, token revocation,
+  refresh rotation/reuse, password reset, quotas, limiter, headers, CSRF).
+- Deferred here: PDF-bomb/virus scanning, global provider budget guard, and
+  double-submit CSRF tokens (Origin checks cover the current same-site SPA).
 
 ---
 
@@ -297,32 +319,50 @@ gap: today all users share sessions, documents, and one global vector index.
 **Effort:** 4–6 days
 
 ### Tasks
-- [ ] **Frontend recording UI.** Browser `MediaRecorder` in `VoicePage` (and a
+- [x] **Frontend recording UI.** Browser `MediaRecorder` in `VoicePage` (and a
       mic button on `AskPage`) with permission handling, waveform/level meter,
       start/stop/cancel, and upload as `Blob`.
-- [ ] **STT → Ask → TTS orchestration.** One action: record → `/voice/speech-to-text`
+- [x] **STT → Ask → TTS orchestration.** One action: record → `/voice/speech-to-text`
       → prefill/auto-send question (session-aware) → receive answer →
       `/voice/text-to-speech` → auto-play.
-- [ ] **Server-side audio pipeline.** Normalize audio (ffmpeg already in
+- [x] **Server-side audio pipeline.** Normalize audio (ffmpeg already in
       Dockerfile) before Whisper; support more MIME types; enforce 25 MB and
       duration limits; clean temp files in `finally`.
-- [ ] **Multilingual support (decision #9).** Remove hardcoded `language="en"`;
+- [x] **Multilingual support (decision #9).** Remove hardcoded `language="en"`;
       auto-detect or accept a `language` param for STT (`voice_service.py`).
       Configure TTS to **ElevenLabs `eleven_multilingual_v2`** with a
       language-appropriate voice.
-- [ ] **TTS robustness.** Handle ElevenLabs quota/429/timeouts; cache audio by
+- [x] **TTS robustness.** Handle ElevenLabs quota/429/timeouts; cache audio by
       hash; configurable voice/model; fall back gracefully; async client.
-- [ ] **Audio storage & delivery (keep forever — decision #7).** Persist
+- [x] **Audio storage & delivery (keep forever — decision #7).** Persist
       generated + uploaded audio in durable per-user object storage (S3/GCS),
       not ephemeral disk. Deliver via authenticated, per-user authorized fetch
       (keep the auth-protected route; do not expose public URLs).
 - [ ] **Streaming TTS (optional/bonus).** Stream audio chunks for lower latency.
-- [ ] **Accessibility.** Captions/transcript always shown; keyboard controls.
+- [x] **Accessibility.** Captions/transcript always shown; keyboard controls.
 
 ### Acceptance criteria
 - Press mic → speak → answer is spoken back, all in the UI without copy/paste.
 - Recording works in Chrome + Firefox (including `codecs=opus`).
 - STT rejects >25 MB with a clear message; TTS failure degrades gracefully.
+
+### Status (done)
+- `useRecorder` hook + VoicePage: MediaRecorder with permission handling, live
+  level meter, elapsed timer, cancel, Chrome/Firefox opus MIME negotiation, and
+  a one-action record → Whisper → session-aware RAG answer → ElevenLabs playback
+  flow. AskPage has a matching mic button that transcribes and auto-asks.
+- STT accepts optional language (auto-detect by default), normalizes uploaded
+  audio through ffmpeg to mono 16 kHz WAV, enforces 25 MB + duration caps, and
+  cleans temp files; MIME allowlist expanded (OGG/FLAC/AAC/AIFF).
+- TTS uses per-user hash-based caching, async httpx with timeout, explicit
+  429/quota/401 handling, and graceful UI degradation when audio fails.
+- Audio files are stored per user under `AUDIO_STORAGE_DIR` and served through
+  the auth-protected route, which validates the caller owns the file (fixes
+  cross-user audio access).
+- Tests: `backend/tests/test_audio.py` (path traversal/ownership, size/duration
+  caps, TTS cache, ffmpeg fallback); frontend production build passes.
+- Deferred: S3/GCS backend (local per-user disk is the current durable store),
+  streaming TTS, and browser E2E tests (P6).
 
 ---
 
@@ -334,38 +374,60 @@ accessibility basics.
 **Effort:** 4–6 days
 
 ### Tasks
-- [ ] **Chat-first single view (decision #12).** Merge Ask + Sessions into one
+- [x] **Chat-first single view (decision #12).** Merge Ask + Sessions into one
       chat view where a session is auto-created/selected (no manual session-ID
       entry). Sidebar lists conversations; main pane is the thread.
-      `frontend/src/pages/AskPage.jsx`, `SessionsPage.jsx`.
-- [ ] **Message thread UI.** Render conversation bubbles, timestamps, sources,
+      `frontend/src/pages/ChatPage.jsx`.
+- [x] **Message thread UI.** Render conversation bubbles, timestamps, sources,
       confidence, copy button, "play answer" (TTS), markdown rendering
       (sanitized), streaming/typing indicator.
-- [ ] **Upload UX.** Drag-and-drop, multi-file, progress %, list with status
+- [x] **Upload UX.** Drag-and-drop, multi-file, progress %, list with status
       (processing/ready/failed), delete document action.
-- [ ] **Documents UX.** Search/filter, pagination, open preview, delete,
+- [x] **Documents UX.** Search/filter, pagination, open preview, delete,
       re-index button. `frontend/src/pages/DocumentsPage.jsx`.
-- [ ] **Loading/empty/error states** consistently across all pages (mostly
+- [x] **Loading/empty/error states** consistently across all pages (mostly
       present — standardize).
-- [ ] **Toasts on all mutations** (upload, delete, ask, session create) —
+- [x] **Toasts on all mutations** (upload, delete, ask, session create) —
       `AuthContext` toasts exist; wire them everywhere.
-- [ ] **Responsive design audit** (mobile sidebar drawer, touch targets).
+- [x] **Responsive design audit** (mobile sidebar drawer, touch targets).
       `frontend/src/components/Sidebar.jsx`, `Navbar.jsx`, `AppLayout.jsx`.
-- [ ] **Accessibility.** Labels, focus traps for modals, contrast, ARIA on
+- [x] **Accessibility.** Labels, focus traps for modals, contrast, ARIA on
       interactive icons, `prefers-reduced-motion`.
-- [ ] **Auth UX.** Show Google account linking, session expiry handling
+- [x] **Auth UX.** Show Google account linking, session expiry handling
       (auto-redirect to login on 401 from API interceptor), password rules
       hint, loading states.
-- [ ] **Global 401 interceptor.** In `frontend/src/api.js`, on 401 clear auth
+- [x] **Global 401 interceptor.** In `frontend/src/api.js`, on 401 clear auth
       context and redirect to `/login` (avoid silent broken states).
-- [ ] **Dark mode (decision #12).** Implement light/dark theme toggle (persisted
+- [x] **Dark mode (decision #12).** Implement light/dark theme toggle (persisted
       preference, Tailwind `class` strategy); not a gate but requested.
-- [ ] **Empty onboarding.** First-run guidance: "upload a PDF to begin."
+- [x] **Empty onboarding.** First-run guidance: "upload a PDF to begin."
 
 ### Acceptance criteria
 - New user can onboard end-to-end without ever seeing a raw "session ID" field.
 - All async actions show progress; failures show actionable errors.
 - Lighthouse accessibility ≥ 90 on main pages; keyboard-only usable.
+
+### Status (done)
+- New chat-first `ChatPage` replaces Ask + Sessions: conversation rail, auto-created
+  session on first question, no session-ID input, thread bubbles with timestamps,
+  confidence, citations, copy, per-answer TTS playback, sanitized markdown
+  (dependency-free React renderer), typing indicator, and accessible log region.
+- Multi-file upload queue with drag-and-drop, per-file progress/status/error,
+  sequential indexing, and success/failure toasts. Document library adds search,
+  pagination, authenticated PDF preview, delete, and re-index (new
+  `GET /documents/{id}/file` + `POST /documents/{id}/reindex`).
+- Toasts wired through upload, delete, re-index, chat, and session mutations;
+  global 401 interceptor clears auth and redirects to login via `ProtectedRoute`.
+- Responsive pass: mobile nav pills, compact conversation rail, 52 px composer
+  controls, focus-visible outlines, ARIA labels, `prefers-reduced-motion` and
+  Framer `MotionConfig reducedMotion="user"`.
+- Light/dark theme toggle persisted in `localStorage` with system preference
+  default; first-run onboarding banner and chat upload CTA.
+- Auth UX: Google linking note, password policy hint, loading states, and
+  session-expiry toast.
+- Verification: frontend production build passes (chunk-size warning only).
+- Deferred: Lighthouse audit run, token streaming (answers arrive as a whole),
+  custom modal focus trap (native confirm is used), and browser E2E (P6).
 
 ---
 

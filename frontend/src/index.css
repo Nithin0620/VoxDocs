@@ -26,6 +26,22 @@
     background: rgba(15, 157, 122, 0.2);
     color: #0D1F1A;
   }
+
+  :where(button, a, input, textarea, select):focus-visible {
+    outline: 2px solid #0F9D7A;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer components {
@@ -36,4 +52,98 @@
   .glass-panel {
     @apply rounded-2xl border border-[#0D1F1A]/10 bg-white/80 shadow-[0_12px_36px_rgba(13,31,26,0.05)] backdrop-blur-xl;
   }
+}
+
+/* Dark theme: keep the acoustic palette while remapping the light surfaces. */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0a1411;
+  color: #e8f1ed;
+}
+
+html.dark .glass-card {
+  background-color: rgba(17, 30, 25, 0.82);
+  border-color: rgba(232, 241, 237, 0.12);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+html.dark .glass-panel {
+  background-color: rgba(17, 30, 25, 0.86);
+  border-color: rgba(232, 241, 237, 0.12);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+}
+
+html.dark [class*='bg-white'] {
+  background-color: rgba(21, 36, 30, 0.88) !important;
+}
+
+html.dark [class~='bg-[#0D1F1A]'] {
+  background-color: #15261f !important;
+}
+
+html.dark [class*='bg-[#0D1F1A]/'] {
+  background-color: rgba(232, 241, 237, 0.06) !important;
+}
+
+html.dark [class*='bg-rose-50'] {
+  background-color: rgba(83, 8, 28, 0.55) !important;
+}
+
+html.dark [class*='bg-amber-50'] {
+  background-color: rgba(69, 42, 4, 0.6) !important;
+}
+
+html.dark [class*='text-[#0D1F1A]'] {
+  color: #e8f1ed !important;
+}
+
+html.dark [class~='text-[#0D1F1A]/35'],
+html.dark [class~='text-[#0D1F1A]/40'],
+html.dark [class~='text-[#0D1F1A]/45'],
+html.dark [class~='text-[#0D1F1A]/50'] {
+  color: rgba(232, 241, 237, 0.52) !important;
+}
+
+html.dark [class~='text-[#0D1F1A]/55'],
+html.dark [class~='text-[#0D1F1A]/60'],
+html.dark [class~='text-[#0D1F1A]/65'],
+html.dark [class~='text-[#0D1F1A]/70'] {
+  color: rgba(232, 241, 237, 0.7) !important;
+}
+
+html.dark [class~='text-[#0D1F1A]/75'],
+html.dark [class~='text-[#0D1F1A]/80'],
+html.dark [class~='text-[#0D1F1A]/85'],
+html.dark [class~='text-[#0D1F1A]/90'] {
+  color: rgba(232, 241, 237, 0.88) !important;
+}
+
+html.dark [class*='text-rose-9'],
+html.dark [class*='text-rose-700'] {
+  color: #fecdd3 !important;
+}
+
+html.dark [class*='text-amber-9'] {
+  color: #fde68a !important;
+}
+
+html.dark [class*='border-[#0D1F1A]'] {
+  border-color: rgba(232, 241, 237, 0.16) !important;
+}
+
+html.dark [class*='bg-[#0D1F1A]'] [class*='text-[#0D1F1A]'] {
+  color: #e8f1ed !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: rgba(232, 241, 237, 0.4) !important;
+}
+
+html.dark svg [fill='#0D1F1A'],
+html.dark svg[fill='#0D1F1A'] {
+  fill: #e8f1ed;
 }

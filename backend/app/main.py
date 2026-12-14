@@ -2,17 +2,26 @@
 VoxDocs FastAPI Application.
 Main entry point for the Voice Document Assistant backend.
 """
+import asyncio
 import logging
+
 from fastapi import FastAPI
 from fastapi import Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 from app import config
+from app.db import database
 from app.db.database import connect_db, close_db
 from app.dependencies.auth import require_current_user
 from app.dependencies.services import init_services, close_services
 from app.middleware.auth import AuthMiddleware
+from app.middleware.rate_limit import RateLimitMiddleware
+from app.middleware.security import (
+    CSRFMiddleware,
+    RequestIDMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.routes import upload, query, voice, session, documents, auth
 from app.utils.errors import UpstreamServiceError
 
@@ -29,19 +38,27 @@ app = FastAPI(
 )
 
 # === MIDDLEWARE ===
+# Starlette applies middleware in reverse registration order (last added is
+# outermost). Order below is tuned so CORS wraps every response, auth runs
+# before rate limiting/CSRF, and security headers cover auth failures too.
 
-# CORS middleware
+# Gzip compression
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(CSRFMiddleware)
+app.add_middleware(AuthMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestIDMiddleware)
+
+# CORS must be outermost so browsers can read error responses.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID", "Retry-After"],
 )
-
-# Gzip compression
-app.add_middleware(GZipMiddleware, minimum_size=1000)
-app.add_middleware(AuthMiddleware)
 
 
 # === ROUTES ===
@@ -68,6 +85,41 @@ async def health_check() -> dict:
         "version": config.APP_VERSION,
         "name": config.APP_NAME
     }
+
+
+@app.get("/ready")
+async def readiness_check() -> JSONResponse:
+    """
+    Readiness check used by orchestrators before routing traffic.
+
+    Verifies MongoDB connectivity and vector-store access. Returns 503 when a
+    dependency is unavailable so deployments do not send traffic to a
+    half-initialized instance.
+    """
+    checks = {"database": False, "vector_store": False}
+
+    if database.client is not None:
+        try:
+            await asyncio.wait_for(
+                database.client.admin.command("ping"), timeout=2
+            )
+            checks["database"] = True
+        except Exception as exc:
+            logger.warning("Readiness database check failed: %s", exc)
+
+    rag_service = getattr(app.state, "rag_service", None)
+    if rag_service is not None:
+        try:
+            await asyncio.wait_for(rag_service.vector_store.get_stats(), timeout=2)
+            checks["vector_store"] = True
+        except Exception as exc:
+            logger.warning("Readiness vector-store check failed: %s", exc)
+
+    ready = all(checks.values())
+    return JSONResponse(
+        status_code=200 if ready else 503,
+        content={"status": "ready" if ready else "not_ready", "checks": checks},
+    )
 
 
 @app.get("/")

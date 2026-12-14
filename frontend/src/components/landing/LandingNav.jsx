@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useAuth } from '../../context/AuthContext'
+import ThemeToggle from '../ThemeToggle'
 
 export default function LandingNav({ onNavigateSection }) {
   const { isAuthenticated } = useAuth()
@@ -60,6 +61,7 @@ export default function LandingNav({ onNavigateSection }) {
         </nav>
 
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           {isAuthenticated ? (
             <Link
               to="/dashboard"
