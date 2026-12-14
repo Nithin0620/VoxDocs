@@ -26,6 +26,49 @@ from app.routes import upload, query, voice, session, documents, auth
 from app.utils.errors import UpstreamServiceError
 
 # Configure logging
+class _HealthAccessFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) < 3:
+            return True
+        path = str(args[2])
+        return not (path.startswith("/health") or path.startswith("/ready"))
+
+
+class _RequestContextFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "request_id"):
+            from app.utils.logging_context import request_id_ctx
+
+            record.request_id = request_id_ctx.get()
+        return True
+
+
+def _configure_logging() -> None:
+    from app import config
+    from app.utils.logging_context import JSONFormatter, RequestIDFilter
+
+    root = logging.getLogger()
+    if not root.handlers:
+        handler = logging.StreamHandler()
+        root.addHandler(handler)
+    for handler in root.handlers:
+        formatter = (
+            JSONFormatter()
+            if config.LOG_FORMAT.lower() == "json"
+            else logging.Formatter(
+                "%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] %(message)s"
+            )
+        )
+        handler.setFormatter(formatter)
+        handler.addFilter(RequestIDFilter())
+        handler.addFilter(_RequestContextFilter())
+
+    root.setLevel(getattr(logging, config.LOG_LEVEL.upper(), logging.INFO))
+    logging.getLogger("uvicorn.access").addFilter(_HealthAccessFilter())
+
+
+_configure_logging()
 logger = logging.getLogger(__name__)
 
 # Create FastAPI app
@@ -77,13 +120,14 @@ app.include_router(documents.router, prefix=config.API_V1_PREFIX, dependencies=[
 @app.get("/health")
 async def health_check() -> dict:
     """
-    Health check endpoint.
-    Returns the status of the API.
+    Lightweight liveness probe.
+
+    Returns process liveness only; use /ready for dependency checks.
     """
     return {
         "status": "healthy",
         "version": config.APP_VERSION,
-        "name": config.APP_NAME
+        "name": config.APP_NAME,
     }
 
 

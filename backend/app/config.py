@@ -202,6 +202,13 @@ def get_embedding_dimension(model: str) -> int:
     return EMBEDDING_DIMENSIONS.get(model, 0)
 
 
+# === Logging / Observability ===
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+LOG_FORMAT = os.getenv("LOG_FORMAT", "json").lower()
+METRICS_ENABLED = os.getenv("METRICS_ENABLED", "true").lower() == "true"
+SENTRY_DSN = os.getenv("SENTRY_DSN", "")
+SENTRY_TRACES_SAMPLE_RATE = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.0"))
+
 # === Validation ===
 _JWT_PLACEHOLDERS = ("change-me", "replace_this", "your_", "changeme")
 if APP_ENV == "production" or STRICT_STARTUP:

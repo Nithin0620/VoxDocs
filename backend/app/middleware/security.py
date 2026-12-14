@@ -1,5 +1,6 @@
 """Security headers, request IDs, and Origin-based CSRF protection."""
 import logging
+import time
 import uuid
 from urllib.parse import urlparse
 
@@ -26,11 +27,22 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
         request_id = "".join(ch for ch in request_id if ch.isalnum() or ch in "-_")[:64] or uuid.uuid4().hex
         token = request_id_ctx.set(request_id)
         request.state.request_id = request_id
+        start = time.perf_counter()
         try:
             response = await call_next(request)
         finally:
             request_id_ctx.reset(token)
         response.headers["X-Request-ID"] = request_id
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        logger.info(
+            "request",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+            },
+        )
         return response
 
 
