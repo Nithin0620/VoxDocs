@@ -2,7 +2,6 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
-from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import Response
 

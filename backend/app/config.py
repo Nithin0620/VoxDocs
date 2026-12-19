@@ -68,6 +68,7 @@ def build_audio_url(filename: str) -> str:
     """Build the public API URL for a generated/uploaded audio file."""
     return f"{AUDIO_ROUTE_PREFIX}/{filename}"
 
+
 # === Authentication Configuration ===
 _DEFAULT_JWT_SECRET = "change-me-in-production"
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_JWT_SECRET)

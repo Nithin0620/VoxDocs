@@ -25,7 +25,10 @@ from app.middleware.security import (
 from app.routes import upload, query, voice, session, documents, auth
 from app.utils.errors import UpstreamServiceError
 
+
 # Configure logging
+
+
 class _HealthAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
@@ -49,10 +52,10 @@ def _configure_logging() -> None:
     from app.utils.logging_context import JSONFormatter, RequestIDFilter
 
     root = logging.getLogger()
+    handlers = root.handlers or [logging.StreamHandler()]
     if not root.handlers:
-        handler = logging.StreamHandler()
-        root.addHandler(handler)
-    for handler in root.handlers:
+        root.addHandler(handlers[0])
+    for handler in handlers:
         formatter = (
             JSONFormatter()
             if config.LOG_FORMAT.lower() == "json"

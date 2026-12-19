@@ -148,7 +148,8 @@ class AuthService:
             return None
         if token.revoked_at is not None:
             return None
-        if as_aware(token.expires_at) <= utcnow():
+        expires_at = as_aware(token.expires_at)
+        if expires_at is None or expires_at <= utcnow():
             return None
         if not tokens_equal(token.token_hash, hash_token(cookie_value)):
             return None
@@ -178,6 +179,10 @@ class AuthService:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
             ) from exc
+        if not isinstance(user, User):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required"
+            )
 
         new_cookie = await self.create_refresh_token(user, request)
         new_jti = new_cookie.split(".", 1)[0]
@@ -208,7 +213,7 @@ class AuthService:
             value=token,
             httponly=True,
             secure=config.AUTH_COOKIE_SECURE,
-            samesite=config.AUTH_COOKIE_SAMESITE,
+            samesite=config.AUTH_COOKIE_SAMESITE,  # type: ignore[arg-type]
             max_age=config.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             path="/",
             domain=config.AUTH_COOKIE_DOMAIN,
@@ -220,7 +225,7 @@ class AuthService:
             value=cookie_value,
             httponly=True,
             secure=config.AUTH_COOKIE_SECURE,
-            samesite=config.AUTH_COOKIE_SAMESITE,
+            samesite=config.AUTH_COOKIE_SAMESITE,  # type: ignore[arg-type]
             max_age=config.JWT_REFRESH_TOKEN_EXPIRE_DAYS * 86400,
             path=config.AUTH_REFRESH_COOKIE_PATH,
             domain=config.AUTH_COOKIE_DOMAIN,
@@ -271,7 +276,7 @@ class AuthService:
                 "token_uri": "https://oauth2.googleapis.com/token",
                 "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
                 "client_secret": config.GOOGLE_CLIENT_SECRET,
-                "redirect_uris": [config.GOOGLE_REDIRECT_URI],
+                "redirect_uris": [config.GOOGLE_REDIRECT_URI],  # type: ignore[dict-item]
             }
         }
 
@@ -462,7 +467,13 @@ class AuthService:
         token = await PasswordResetToken.find_one(
             PasswordResetToken.token_hash == hash_token(raw_token or "")
         )
-        if not token or token.used_at is not None or as_aware(token.expires_at) <= utcnow():
+        if not token or token.used_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This password reset link is invalid or has expired.",
+            )
+        expires_at = as_aware(token.expires_at)
+        if expires_at is None or expires_at <= utcnow():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="This password reset link is invalid or has expired.",

@@ -451,11 +451,11 @@ accessibility basics.
 - [x] **Frontend tests.** `vitest` + React Testing Library: AuthContext,
       ProtectedRoute, Ask flow, Upload, api error mapping; Playwright E2E for
       the golden path (signup → upload → ask → history).
-- [ ] **CI pipeline — GitHub Actions (decision #13).** Backend lint
+- [x] **CI pipeline — GitHub Actions (decision #13).** Backend lint
       (`ruff`/`flake8`), type check (`mypy`), tests; frontend lint + build +
       tests; `pip-audit`, `npm audit`; **enforce coverage gate (≥ 70%)** and
       block merge on failure. Required status checks on `main`.
-- [ ] **Lint/format config.** `black`/`ruff` (backend), ESLint + Prettier
+- [x] **Lint/format config.** `black`/`ruff` (backend), ESLint + Prettier
       (frontend); pre-commit hooks.
 - [ ] **Observability.** Structured JSON logs with request IDs; `/health` +
       `/ready` (DB/vector check); Prometheus metrics or OpenTelemetry traces;
@@ -468,7 +468,7 @@ accessibility basics.
 - Golden-path E2E passes in CI on every PR.
 - `/ready` reflects DB + vector store status.
 
-### Status (50%)
+### Status (75%)
 - Backend: 75 passing tests, 75% coverage with `pytest-cov` gate at 70%;
   added RAG pipeline, OpenAPI snapshot/contract, route, auth, tenant,
   password-reset, upload, and voice tests plus deterministic PDF/WAV fixtures.
@@ -476,6 +476,9 @@ accessibility basics.
   ProtectedRoute, chat flow, upload flow, markdown safety, and theme toggle.
 - Playwright golden-path suite added (signup → upload → ask → history) with
   mocked APIs; browser download is installed by CI.
+- CI runs backend flake8/mypy/coverage, frontend lint/build/unit/E2E, plus the
+  existing dependency-audit workflow; Black/Ruff, ESLint, Prettier, and
+  pre-commit hooks are configured.
 
 ---
 

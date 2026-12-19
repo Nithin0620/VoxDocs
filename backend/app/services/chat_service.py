@@ -6,6 +6,7 @@ import logging
 from typing import List
 from datetime import datetime
 from bson import ObjectId
+from beanie import SortDirection
 from app.db.models import Session, Message
 from app.services.rag_service import RAGService
 
@@ -56,7 +57,7 @@ class ChatService:
         """
         try:
             sessions = await Session.find(Session.user_id == user_id).sort(
-                [("created_at", -1)]
+                [("created_at", SortDirection.DESCENDING)]
             ).to_list()
             
             logger.info("Retrieved %s sessions for user %s", len(sessions), user_id)
@@ -106,7 +107,7 @@ class ChatService:
                 query = query.limit(limit)
             
             messages = await query.sort(
-                [("created_at", 1)]  # Ascending order
+                [("created_at", SortDirection.ASCENDING)]  # Ascending order
             ).to_list()
             
             logger.info("Retrieved %s messages for session %s", len(messages), session_id)

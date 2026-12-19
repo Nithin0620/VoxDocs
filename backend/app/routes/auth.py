@@ -94,7 +94,7 @@ async def google_login(auth_service: AuthService = Depends(get_auth_service)):
         value=state,
         httponly=True,
         secure=config.AUTH_COOKIE_SECURE,
-        samesite=config.AUTH_COOKIE_SAMESITE,
+        samesite=config.AUTH_COOKIE_SAMESITE,  # type: ignore[arg-type]
         max_age=600,
         path="/",
     )

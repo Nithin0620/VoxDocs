@@ -62,7 +62,7 @@ def _normalize(vector: List[float]) -> np.ndarray:
     norm = float(np.linalg.norm(array))
     if norm == 0.0:
         return array
-    return array / norm
+    return np.asarray(array / norm, dtype="float32")
 
 
 class BaseVectorStore(ABC):

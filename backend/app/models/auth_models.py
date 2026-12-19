@@ -42,6 +42,7 @@ class LogoutResponse(BaseModel):
     success: bool
     message: str
 
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 

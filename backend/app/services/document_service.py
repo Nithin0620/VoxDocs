@@ -3,6 +3,7 @@
 Ownership is enforced here: every query is scoped to a ``user_id`` and
 cross-tenant lookups raise the same "not found" error to avoid ID enumeration.
 """
+from beanie import SortDirection
 import logging
 from pathlib import Path
 from typing import List
@@ -62,7 +63,7 @@ class DocumentService:
     async def get_all_documents(self, user_id: str) -> List[Document]:
         """Retrieve all documents owned by ``user_id`` (newest first)."""
         documents = await Document.find(Document.user_id == user_id).sort(
-            [("uploaded_at", -1)]
+            [("uploaded_at", SortDirection.DESCENDING)]
         ).to_list()
         logger.info("Retrieved %s documents for user %s", len(documents), user_id)
         return documents
