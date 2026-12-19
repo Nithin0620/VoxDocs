@@ -82,8 +82,13 @@ source venv/bin/activate            # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 
 cp .env.example .env                # then fill in your keys
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+./start.sh
 ```
+
+`start.sh` loads `backend/.env`, uses `backend/venv` when present, enables reload
+in development, and disables reload/uses workers when `APP_ENV=production`.
+Override it with `HOST`, `PORT`/`APP_PORT`, `LOG_LEVEL`, `RELOAD`, `WORKERS`, or
+`PYTHON_BIN` as needed.
 
 - API: http://localhost:8000
 - Swagger UI: http://localhost:8000/docs

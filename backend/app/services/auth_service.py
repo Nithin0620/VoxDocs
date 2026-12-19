@@ -13,7 +13,8 @@ from typing import Any, Dict, Optional, Tuple
 import bcrypt
 from fastapi import HTTPException, Request, Response, status
 from google_auth_oauthlib.flow import Flow
-from jose import JWTError, jwt
+import jwt
+from jwt.exceptions import PyJWTError as JWTError
 from pydantic import EmailStr
 
 from app import config
