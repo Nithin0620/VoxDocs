@@ -256,7 +256,6 @@ async def test_ready_checks_dependencies(monkeypatch):
     response = await readiness_check()
     assert response.status_code == 200
     assert json.loads(response.body)['status'] == 'ready'
-    monkeypatch.setattr(app.state, "rag_service", None, raising=False)
 
 
 @pytest.mark.asyncio

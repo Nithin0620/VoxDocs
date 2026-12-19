@@ -121,6 +121,7 @@
       "Body_speech_to_text_api_v1_voice_speech_to_text_post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -146,6 +147,7 @@
       "Body_upload_document_api_v1_upload__post": {
         "properties": {
           "file": {
+            "contentMediaType": "application/octet-stream",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -676,6 +678,13 @@
       },
       "ValidationError": {
         "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
           "loc": {
             "items": {
               "anyOf": [

@@ -3,6 +3,7 @@ MongoDB Atlas connection and initialization.
 Handles async MongoDB connection using Motor and Beanie.
 """
 import logging
+from typing import Optional
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from beanie import init_beanie
 from app.db.models import (
@@ -20,8 +21,8 @@ from app import config
 logger = logging.getLogger(__name__)
 
 # Global database instance
-db: AsyncIOMotorDatabase = None
-client: AsyncIOMotorClient = None
+db: Optional[AsyncIOMotorDatabase] = None
+client: Optional[AsyncIOMotorClient] = None
 
 
 async def connect_db() -> None:
