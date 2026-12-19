@@ -12,6 +12,7 @@ from typing import Optional, Tuple
 from app import config
 from app.utils.audio import normalize_audio, probe_duration
 from app.utils.errors import UpstreamServiceError
+from app.utils.metrics import observe_upstream
 
 logger = logging.getLogger(__name__)
 
@@ -70,12 +71,13 @@ class SpeechToTextService:
 
             audio_bytes = await asyncio.to_thread(normalized_path.read_bytes)
             try:
-                response = await self.client.audio.transcriptions.create(
-                    model=self.model,
-                    file=(normalized_path.name, audio_bytes),
-                    response_format="verbose_json",
-                    **kwargs,
-                )
+                async with observe_upstream("openai", "whisper_transcription"):
+                    response = await self.client.audio.transcriptions.create(
+                        model=self.model,
+                        file=(normalized_path.name, audio_bytes),
+                        response_format="verbose_json",
+                        **kwargs,
+                    )
             except Exception as exc:
                 logger.error("Whisper transcription failed: %s", exc)
                 raise UpstreamServiceError(
@@ -159,8 +161,9 @@ class TextToSpeechService:
             "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
         }
         try:
-            async with httpx.AsyncClient(timeout=config.TTS_TIMEOUT_SECONDS) as client:
-                response = await client.post(url, json=data, headers=headers)
+            async with observe_upstream("elevenlabs", "text_to_speech"):
+                async with httpx.AsyncClient(timeout=config.TTS_TIMEOUT_SECONDS) as client:
+                    response = await client.post(url, json=data, headers=headers)
         except httpx.TimeoutException as exc:
             raise UpstreamServiceError(
                 "Text-to-speech timed out. Please retry.",
@@ -204,15 +207,17 @@ class TextToSpeechService:
     ) -> Tuple[Path, float]:
         """Synthesize text, reusing a hash-named cached clip when available."""
         try:
-            await asyncio.to_thread(
-                lambda: output_path.parent.mkdir(parents=True, exist_ok=True)
-            )
+            await asyncio.to_thread(lambda: output_path.parent.mkdir(parents=True, exist_ok=True))
             if not self.api_key:
                 raise UpstreamServiceError(
                     "Text-to-speech is not configured.", service="elevenlabs", status_code=503
                 )
 
-            target = self._cache_path(text, output_path, language) if config.TTS_CACHE_ENABLED else output_path
+            target = (
+                self._cache_path(text, output_path, language)
+                if config.TTS_CACHE_ENABLED
+                else output_path
+            )
             if target.exists() and target.stat().st_size > 0:
                 duration = await probe_duration(target)
                 logger.info("TTS cache hit (%s chars)", len(text))

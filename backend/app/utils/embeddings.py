@@ -4,6 +4,7 @@ from typing import List
 
 from app import config
 from app.utils.errors import UpstreamServiceError
+from app.utils.metrics import observe_upstream
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +64,11 @@ class EmbeddingGenerator:
     async def generate_embedding(self, text: str) -> List[float]:
         """Generate an embedding for a single text."""
         try:
-            response = await self.client.embeddings.create(
-                input=[text],
-                model=self.model,
-            )
+            async with observe_upstream("openai", "embeddings"):
+                response = await self.client.embeddings.create(
+                    input=[text],
+                    model=self.model,
+                )
             vector = response.data[0].embedding
             self._remember_dimension(vector)
             return vector
@@ -82,12 +84,13 @@ class EmbeddingGenerator:
         """Generate embeddings for multiple texts in batches."""
         embeddings: List[List[float]] = []
         for start in range(0, len(texts), batch_size):
-            batch = texts[start:start + batch_size]
+            batch = texts[start : start + batch_size]
             try:
-                response = await self.client.embeddings.create(
-                    input=batch,
-                    model=self.model,
-                )
+                async with observe_upstream("openai", "embeddings"):
+                    response = await self.client.embeddings.create(
+                        input=batch,
+                        model=self.model,
+                    )
                 batch_embeddings = [item.embedding for item in response.data]
             except UpstreamServiceError:
                 raise

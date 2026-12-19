@@ -457,21 +457,22 @@ accessibility basics.
       block merge on failure. Required status checks on `main`.
 - [x] **Lint/format config.** `black`/`ruff` (backend), ESLint + Prettier
       (frontend); pre-commit hooks.
-- [ ] **Observability.** Structured JSON logs with request IDs; `/health` +
+- [x] **Observability.** Structured JSON logs with request IDs; `/health` +
       `/ready` (DB/vector check); Prometheus metrics or OpenTelemetry traces;
       error tracking (Sentry). Time OpenAI/Whisper/ElevenLabs calls.
-- [ ] **Test data fixtures.** Small sample PDFs + audio for deterministic tests.
-- [ ] **Load test.** k6/Locust on `/ask` and `/upload`; document limits.
+- [x] **Test data fixtures.** Small sample PDFs + audio for deterministic tests.
+- [x] **Load test.** k6/Locust on `/ask` and `/upload`; document limits.
 
 ### Acceptance criteria
 - `make test` (or CI) runs backend + frontend tests green with coverage gate.
 - Golden-path E2E passes in CI on every PR.
 - `/ready` reflects DB + vector store status.
 
-### Status (75%)
-- Backend: 75 passing tests, 75% coverage with `pytest-cov` gate at 70%;
+### Status (100%)
+- Backend: 79 passing tests, 76% coverage with `pytest-cov` gate at 70%;
   added RAG pipeline, OpenAPI snapshot/contract, route, auth, tenant,
-  password-reset, upload, and voice tests plus deterministic PDF/WAV fixtures.
+  password-reset, upload, voice, and metrics tests plus deterministic
+  PDF/WAV fixtures.
 - Frontend: Vitest + React Testing Library covers API helpers, AuthContext,
   ProtectedRoute, chat flow, upload flow, markdown safety, and theme toggle.
 - Playwright golden-path suite added (signup → upload → ask → history) with
@@ -479,6 +480,11 @@ accessibility basics.
 - CI runs backend flake8/mypy/coverage, frontend lint/build/unit/E2E, plus the
   existing dependency-audit workflow; Black/Ruff, ESLint, Prettier, and
   pre-commit hooks are configured.
+- Observability: structured JSON logs with request IDs, `/health`, `/ready`,
+  `/metrics` Prometheus exposition, optional Sentry error tracking, and timing
+  for OpenAI embeddings/Whisper, Groq LLM, and ElevenLabs TTS calls.
+- Load test: `backend/load_test.js` exercises authenticated `/ask` and
+  `/upload` with p95 thresholds; run against a deployed instance with k6.
 
 ---
 

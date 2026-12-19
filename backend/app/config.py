@@ -13,7 +13,7 @@ load_dotenv()
 # === Logging Configuration ===
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] %(message)s',
+    format="%(asctime)s - %(name)s - %(levelname)s - [%(request_id)s] %(message)s",
 )
 from app.utils.logging_context import RequestIDFilter  # noqa: E402
 
@@ -45,10 +45,13 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 # === Environment ===
 APP_ENV = os.getenv("APP_ENV", "development").lower()
 # Fail fast when the database is unavailable. Defaults to on in production.
-STRICT_STARTUP = os.getenv(
-    "STRICT_STARTUP",
-    "true" if APP_ENV == "production" else "false",
-).lower() == "true"
+STRICT_STARTUP = (
+    os.getenv(
+        "STRICT_STARTUP",
+        "true" if APP_ENV == "production" else "false",
+    ).lower()
+    == "true"
+)
 
 # === Audio Delivery ===
 # Single source of truth for the audio download route. Always build audio URLs
@@ -80,9 +83,10 @@ JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("JWT_REFRESH_TOKEN_EXPIRE_DAYS", "
 AUTH_COOKIE_NAME = os.getenv("AUTH_COOKIE_NAME", "voxdocs_access_token")
 AUTH_REFRESH_COOKIE_NAME = os.getenv("AUTH_REFRESH_COOKIE_NAME", "voxdocs_refresh_token")
 AUTH_COOKIE_DOMAIN = os.getenv("AUTH_COOKIE_DOMAIN") or None
-AUTH_COOKIE_SECURE = os.getenv(
-    "AUTH_COOKIE_SECURE", "true" if APP_ENV == "production" else "false"
-).lower() == "true"
+AUTH_COOKIE_SECURE = (
+    os.getenv("AUTH_COOKIE_SECURE", "true" if APP_ENV == "production" else "false").lower()
+    == "true"
+)
 AUTH_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "lax")
 # Refresh cookie is only sent to API routes, not to static assets or /docs.
 AUTH_REFRESH_COOKIE_PATH = os.getenv("AUTH_REFRESH_COOKIE_PATH", API_V1_PREFIX)
@@ -99,8 +103,7 @@ ALLOWED_ORIGINS = [
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 GOOGLE_REDIRECT_URI = os.getenv(
-    "GOOGLE_REDIRECT_URI",
-    "http://localhost:8000/api/v1/auth/google/callback"
+    "GOOGLE_REDIRECT_URI", "http://localhost:8000/api/v1/auth/google/callback"
 )
 GOOGLE_OAUTH_STATE_COOKIE = os.getenv("GOOGLE_OAUTH_STATE_COOKIE", "voxdocs_google_state")
 GOOGLE_SCOPES = [
@@ -147,10 +150,7 @@ CHUNK_OVERLAP_TOKENS = int(os.getenv("CHUNK_OVERLAP_TOKENS", "50"))
 MAX_CONTEXT_TOKENS = int(os.getenv("MAX_CONTEXT_TOKENS", "6000"))
 
 # === MongoDB Atlas Configuration ===
-MONGODB_URI = os.getenv(
-    "MONGODB_URI",
-    "mongodb+srv://user:password@cluster.mongodb.net/voxdocs"
-)
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb+srv://user:password@cluster.mongodb.net/voxdocs")
 DATABASE_NAME = os.getenv("DATABASE_NAME", "voxdocs")
 
 # === Speech Configuration ===
@@ -209,6 +209,8 @@ LOG_FORMAT = os.getenv("LOG_FORMAT", "json").lower()
 METRICS_ENABLED = os.getenv("METRICS_ENABLED", "true").lower() == "true"
 SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 SENTRY_TRACES_SAMPLE_RATE = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.0"))
+SENTRY_ENVIRONMENT = os.getenv("SENTRY_ENVIRONMENT", APP_ENV)
+SENTRY_RELEASE = os.getenv("SENTRY_RELEASE", "")
 
 # === Validation ===
 _JWT_PLACEHOLDERS = ("change-me", "replace_this", "your_", "changeme")
@@ -227,9 +229,7 @@ elif (
     or len(JWT_SECRET_KEY) < 32
     or JWT_SECRET_KEY.lower().startswith(_JWT_PLACEHOLDERS)
 ):
-    logger.warning(
-        "Using a weak or default JWT_SECRET_KEY. Set a strong key before deploying."
-    )
+    logger.warning("Using a weak or default JWT_SECRET_KEY. Set a strong key before deploying.")
 
 if "*" in ALLOWED_ORIGINS:
     if APP_ENV == "production":
@@ -255,6 +255,7 @@ if VECTOR_STORE not in {"qdrant", "faiss"}:
 if CHUNK_OVERLAP_TOKENS >= CHUNK_SIZE_TOKENS:
     logger.warning(
         "CHUNK_OVERLAP_TOKENS (%s) >= CHUNK_SIZE_TOKENS (%s); clamping overlap.",
-        CHUNK_OVERLAP_TOKENS, CHUNK_SIZE_TOKENS,
+        CHUNK_OVERLAP_TOKENS,
+        CHUNK_SIZE_TOKENS,
     )
     CHUNK_OVERLAP_TOKENS = max(0, CHUNK_SIZE_TOKENS // 5)

@@ -38,7 +38,9 @@ web app.
 > usage caps, per-user audio with ffmpeg normalization and TTS caching, a
 > chat-first UI with sanitized markdown + answer playback, multi-file upload,
 > document preview/re-index, light/dark themes, and accessibility passes.
-> Next (see `plan.md`): P6 testing/CI/observability, then deployment hardening.
+> P6 (done): backend/frontend tests, 70% backend coverage gate, Playwright
+> golden path, GitHub Actions CI, lint/type gates, structured logs, `/metrics`,
+> optional Sentry, and a k6 load script. Next (see `plan.md`): P7 deployment.
 
 ## Repository layout
 
@@ -130,6 +132,9 @@ variables:
 | `STT_MAX_SIZE_BYTES`, `STT_MAX_DURATION_SECONDS`, `STT_LANGUAGE` | Whisper limits + optional language override |
 | `TTS_TIMEOUT_SECONDS`, `TTS_CACHE_ENABLED`, `AUDIO_STORAGE_DIR` | TTS robustness + per-user audio storage |
 | `APP_ENV`, `STRICT_STARTUP` | Runtime behavior (fail fast in prod) |
+| `LOG_LEVEL`, `LOG_FORMAT` | Structured logging level and `json`/`text` format |
+| `METRICS_ENABLED` | Expose Prometheus metrics at `/metrics` |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`, `SENTRY_TRACES_SAMPLE_RATE` | Optional Sentry error tracking and tracing |
 
 Frontend uses `VITE_API_URL` (defaults to `http://localhost:8000`).
 
@@ -170,6 +175,44 @@ python scripts/backfill_user_id.py --owner-email you@example.com
 | GET | `/documents/stats/overview` | Per-user document statistics |
 
 Full details in `backend/docs/API_ENDPOINTS.md` and `backend/docs/API_REFERENCE.md`.
+
+## Testing and quality gates
+
+```bash
+cd backend
+venv/bin/python -m pytest -q
+venv/bin/flake8 app tests
+venv/bin/mypy app
+
+cd ../frontend
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+CI repeats these checks on every PR and enforces the 70% backend coverage gate.
+For a load test against a running instance:
+
+```bash
+cd backend
+USER_EMAIL=you@example.com USER_PASSWORD='your-password' \
+BASE_URL=http://localhost:8000 k6 run load_test.js
+```
+
+The script ramps `/ask` and `/upload` traffic and fails on high error rates or
+p95 latency above 3s/10s.
+
+## Observability
+
+- `/health` is a liveness probe; `/ready` verifies MongoDB and vector-store access.
+- `/metrics` exposes Prometheus counters and histograms when `METRICS_ENABLED=true`.
+- Responses and structured JSON logs share an `X-Request-ID` correlation ID.
+- OpenAI embeddings/Whisper, Groq LLM, and ElevenLabs TTS calls emit duration and
+  failure metrics.
+- Set `SENTRY_DSN` to enable Sentry error tracking; `SENTRY_ENVIRONMENT`,
+  `SENTRY_RELEASE`, and `SENTRY_TRACES_SAMPLE_RATE` tune reporting.
 
 ## Security notes
 

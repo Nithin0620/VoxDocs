@@ -8,7 +8,7 @@ import logging
 from fastapi import FastAPI
 from fastapi import Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.middleware.gzip import GZipMiddleware
 from app import config
 from app.db import database
@@ -16,6 +16,7 @@ from app.db.database import connect_db, close_db
 from app.dependencies.auth import require_current_user
 from app.dependencies.services import init_services, close_services
 from app.middleware.auth import AuthMiddleware
+from app.middleware.metrics import MetricsMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.security import (
     CSRFMiddleware,
@@ -24,6 +25,7 @@ from app.middleware.security import (
 )
 from app.routes import upload, query, voice, session, documents, auth
 from app.utils.errors import UpstreamServiceError
+from app.utils.metrics import CONTENT_TYPE_LATEST, render_prometheus
 
 
 # Configure logging
@@ -71,8 +73,28 @@ def _configure_logging() -> None:
     logging.getLogger("uvicorn.access").addFilter(_HealthAccessFilter())
 
 
+def _configure_sentry() -> None:
+    if not config.SENTRY_DSN:
+        return
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.fastapi import FastApiIntegration
+        from sentry_sdk.integrations.starlette import StarletteIntegration
+    except ImportError:
+        logger.warning("SENTRY_DSN is set but sentry-sdk is not installed; error tracking disabled")
+        return
+    sentry_sdk.init(
+        dsn=config.SENTRY_DSN,
+        environment=config.SENTRY_ENVIRONMENT or config.APP_ENV,
+        release=config.SENTRY_RELEASE or None,
+        traces_sample_rate=config.SENTRY_TRACES_SAMPLE_RATE,
+        integrations=[FastApiIntegration(), StarletteIntegration()],
+    )
+
+
 _configure_logging()
 logger = logging.getLogger(__name__)
+_configure_sentry()
 
 # Create FastAPI app
 app = FastAPI(
@@ -80,7 +102,7 @@ app = FastAPI(
     description="AI-powered Voice Document Assistant API",
     version=config.APP_VERSION,
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
 # === MIDDLEWARE ===
@@ -95,6 +117,7 @@ app.add_middleware(CSRFMiddleware)
 app.add_middleware(AuthMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIDMiddleware)
+app.add_middleware(MetricsMiddleware)
 
 # CORS must be outermost so browsers can read error responses.
 app.add_middleware(
@@ -111,14 +134,25 @@ app.add_middleware(
 
 # Include routers
 app.include_router(auth.router, prefix=config.API_V1_PREFIX)
-app.include_router(upload.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)])
-app.include_router(query.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)])
-app.include_router(voice.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)])
-app.include_router(session.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)])
-app.include_router(documents.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)])
+app.include_router(
+    upload.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)]
+)
+app.include_router(
+    query.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)]
+)
+app.include_router(
+    voice.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)]
+)
+app.include_router(
+    session.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)]
+)
+app.include_router(
+    documents.router, prefix=config.API_V1_PREFIX, dependencies=[Depends(require_current_user)]
+)
 
 
 # === HEALTH CHECKS ===
+
 
 @app.get("/health")
 async def health_check() -> dict:
@@ -147,9 +181,7 @@ async def readiness_check() -> JSONResponse:
 
     if database.client is not None:
         try:
-            await asyncio.wait_for(
-                database.client.admin.command("ping"), timeout=2
-            )
+            await asyncio.wait_for(database.client.admin.command("ping"), timeout=2)
             checks["database"] = True
         except Exception as exc:
             logger.warning("Readiness database check failed: %s", exc)
@@ -169,6 +201,11 @@ async def readiness_check() -> JSONResponse:
     )
 
 
+@app.get("/metrics")
+async def metrics_endpoint() -> PlainTextResponse:
+    return PlainTextResponse(render_prometheus(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/")
 async def root() -> dict:
     """
@@ -179,11 +216,12 @@ async def root() -> dict:
         "version": config.APP_VERSION,
         "description": "AI-powered Voice Document Assistant",
         "docs": "/docs",
-        "health": "/health"
+        "health": "/health",
     }
 
 
 # === ERROR HANDLERS ===
+
 
 @app.exception_handler(UpstreamServiceError)
 async def upstream_exception_handler(request, exc: UpstreamServiceError):
@@ -209,12 +247,13 @@ async def general_exception_handler(request, exc):
 
 # === STARTUP/SHUTDOWN ===
 
+
 @app.on_event("startup")
 async def startup_event():
     """Called when application starts."""
     logger.info(f"Starting {config.APP_NAME} v{config.APP_VERSION}")
     logger.info("API documentation available at /docs")
-    
+
     # Initialize MongoDB connection
     try:
         await connect_db()
@@ -249,10 +288,4 @@ async def shutdown_event():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(
-        "app.main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=True,
-        log_level="info"
-    )
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True, log_level="info")

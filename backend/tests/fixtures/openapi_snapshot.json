@@ -1666,6 +1666,22 @@
         "summary": "Health Check"
       }
     },
+    "/metrics": {
+      "get": {
+        "operationId": "metrics_endpoint_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics Endpoint"
+      }
+    },
     "/ready": {
       "get": {
         "description": "Readiness check used by orchestrators before routing traffic.\n\nVerifies MongoDB connectivity and vector-store access. Returns 503 when a\ndependency is unavailable so deployments do not send traffic to a\nhalf-initialized instance.",
