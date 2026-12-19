@@ -1,0 +1,2 @@
+backend/tests/fixtures/*.pdf binary
+backend/tests/fixtures/*.wav binary

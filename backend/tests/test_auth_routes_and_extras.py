@@ -7,7 +7,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app import config
-from app.models.auth_models import LoginRequest, ResetPasswordRequest, SignupRequest
+from app.models.auth_models import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    ResetPasswordRequest,
+    SignupRequest,
+)
 from app.routes import auth
 from app.services.email_service import EmailService
 from app.utils.embeddings import EmbeddingGenerator
@@ -266,3 +271,43 @@ async def test_embedding_single_batch_and_empty():
 
 async def _noop():
     return None
+
+
+@pytest.mark.asyncio
+async def test_forgot_password_uses_mocked_resend(monkeypatch):
+    user = make_user()
+
+    async def _find_one(*args, **kwargs):
+        return user
+
+    sent = []
+
+    class FakeEmailService:
+        async def send_password_reset(self, to_email, reset_url):
+            sent.append((to_email, reset_url))
+            return True
+
+    class FakeUser:
+        email = "email"
+
+        find_one = staticmethod(_find_one)
+
+    monkeypatch.setattr(auth, "User", FakeUser)
+    monkeypatch.setattr(auth, "EmailService", FakeEmailService)
+
+    service = FakeAuthService()
+
+    async def create_token(target, requested_by_ip=None):
+        sent.append(("ip", requested_by_ip))
+        return "reset-token"
+
+    service.create_password_reset_token = create_token
+    response = await auth.forgot_password(
+        ForgotPasswordRequest(email="TEST@EXAMPLE.COM"), make_request(), service
+    )
+
+    assert response.success is True
+    assert "If an account exists" in response.message
+    assert sent[0] == ("ip", "127.0.0.1")
+    assert sent[1][0] == user.email
+    assert sent[1][1].endswith("token=reset-token")

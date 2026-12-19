@@ -438,7 +438,7 @@ accessibility basics.
 **Effort:** 5–7 days (can overlap P1–P5)
 
 ### Tasks
-- [ ] **Backend unit tests.** `pytest` + `pytest-asyncio` + `httpx`:
+- [x] **Backend unit tests.** `pytest` + `pytest-asyncio` + `httpx`:
       - auth (signup/login/JWT/cookie/Google mock)
       - upload validation + path sanitization
       - chunking + embeddings (mock OpenAI)
@@ -447,8 +447,8 @@ accessibility basics.
       - usage-cap enforcement; password-reset token flow (mock Resend)
       - voice (mock Whisper/ElevenLabs)
       - Use `mongomock-motor`/test Mongo + Qdrant test container or mocks.
-- [ ] **Contract/API tests.** Snapshot OpenAPI; assert endpoints + schemas.
-- [ ] **Frontend tests.** `vitest` + React Testing Library: AuthContext,
+- [x] **Contract/API tests.** Snapshot OpenAPI; assert endpoints + schemas.
+- [x] **Frontend tests.** `vitest` + React Testing Library: AuthContext,
       ProtectedRoute, Ask flow, Upload, api error mapping; Playwright E2E for
       the golden path (signup → upload → ask → history).
 - [ ] **CI pipeline — GitHub Actions (decision #13).** Backend lint
@@ -467,6 +467,15 @@ accessibility basics.
 - `make test` (or CI) runs backend + frontend tests green with coverage gate.
 - Golden-path E2E passes in CI on every PR.
 - `/ready` reflects DB + vector store status.
+
+### Status (50%)
+- Backend: 75 passing tests, 75% coverage with `pytest-cov` gate at 70%;
+  added RAG pipeline, OpenAPI snapshot/contract, route, auth, tenant,
+  password-reset, upload, and voice tests plus deterministic PDF/WAV fixtures.
+- Frontend: Vitest + React Testing Library covers API helpers, AuthContext,
+  ProtectedRoute, chat flow, upload flow, markdown safety, and theme toggle.
+- Playwright golden-path suite added (signup → upload → ask → history) with
+  mocked APIs; browser download is installed by CI.
 
 ---
 
